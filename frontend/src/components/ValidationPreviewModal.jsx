@@ -235,9 +235,9 @@ export const ValidationPreviewModal = ({
         accessor: 'data_field',
         sortable: true,
         draggable: false,
-        headerClassName: 'sticky top-0 left-0 z-40 bg-[#24a1dd] border-r border-black/20 shadow-[2px_0_4px_-1px_rgba(0,0,0,0.08)] text-white whitespace-nowrap min-w-[120px] sm:min-w-[140px]',
-        cellClassName: 'sticky left-0 z-10 bg-white dark:bg-[var(--bg-surface)] group-hover:bg-slate-50 dark:group-hover:bg-[var(--bg-muted)] border-r border-black/20 dark:border-white/20 shadow-[2px_0_4px_-1px_rgba(0,0,0,0.08)] whitespace-nowrap min-w-[120px] sm:min-w-[140px]',
-        render: (r) => <span className="font-semibold text-slate-900 dark:text-[var(--text-primary)]">{r.data_field}</span>,
+        headerClassName: 'sticky top-0 left-0 z-40 bg-[#24a1dd] border-r border-black/20 shadow-[2px_0_4px_-1px_rgba(0,0,0,0.08)] text-white whitespace-nowrap',
+        cellClassName: 'sticky left-0 z-10 bg-white dark:bg-[var(--bg-surface)] group-hover:bg-slate-50 dark:group-hover:bg-[var(--bg-muted)] border-r border-black/20 dark:border-white/20 shadow-[2px_0_4px_-1px_rgba(0,0,0,0.08)] whitespace-normal break-words',
+        render: (r) => <span className="font-semibold text-slate-900 dark:text-[var(--text-primary)] break-words whitespace-normal max-w-[220px] block leading-snug">{r.data_field}</span>,
         category: 'Excel Column'
       },
       'loan_id': {
@@ -245,14 +245,14 @@ export const ValidationPreviewModal = ({
         accessor: 'loan_id',
         sortable: true,
         filterable: false,
-        render: (r) => <span className="whitespace-nowrap font-medium text-slate-600 dark:text-[var(--text-secondary)]">{r.loan_id || '-'}</span>,
+        render: (r) => <span className="break-words whitespace-normal font-medium text-slate-600 dark:text-[var(--text-secondary)] leading-snug">{r.loan_id || '-'}</span>,
         category: 'Excel Column'
       },
       'data_label': {
         header: 'Data Label',
         accessor: 'data_label',
         sortable: true,
-        render: (r) => <span className="font-mono text-slate-600 dark:text-[var(--text-secondary)]">{r.data_label}</span>,
+        render: (r) => <span className="font-mono text-slate-600 dark:text-[var(--text-secondary)] break-words whitespace-normal max-w-xs block leading-snug">{r.data_label}</span>,
         category: 'Excel Column'
       },
       'true_data': {
@@ -319,7 +319,7 @@ export const ValidationPreviewModal = ({
         sortable: false,
         filterable: false,
         render: () => (
-          <span className="font-mono text-xs font-semibold text-slate-700 dark:text-[var(--text-primary)] whitespace-nowrap">
+          <span className="font-mono text-xs font-semibold text-slate-700 dark:text-[var(--text-primary)] break-words whitespace-normal max-w-[200px] block leading-snug">
             {modalLoanId || '-'}
           </span>
         ),
@@ -331,7 +331,7 @@ export const ValidationPreviewModal = ({
         sortable: false,
         filterable: false,
         render: () => (
-          <span className="text-xs font-semibold text-slate-700 dark:text-[var(--text-primary)] whitespace-nowrap">
+          <span className="text-xs font-semibold text-slate-700 dark:text-[var(--text-primary)] break-words whitespace-normal max-w-[200px] block leading-snug">
             {user?.username || '-'}
           </span>
         ),
@@ -343,7 +343,7 @@ export const ValidationPreviewModal = ({
         sortable: false,
         filterable: false,
         render: () => (
-          <span className="text-xs text-slate-600 dark:text-[var(--text-secondary)] whitespace-nowrap">
+          <span className="text-xs text-slate-600 dark:text-[var(--text-secondary)] break-all whitespace-normal max-w-[220px] block leading-snug">
             {user?.email || '-'}
           </span>
         ),
@@ -357,7 +357,7 @@ export const ValidationPreviewModal = ({
         header: 'Condition Text',
         accessor: 'condition_text',
         sortable: true,
-        headerClassName: 'whitespace-nowrap min-w-[180px] max-w-[280px]',
+        headerClassName: 'whitespace-nowrap',
         filterType: 'text',
         filterValue: (r) => {
           const val = r.condition_text ?? r['Condition Text'] ?? r.raw_data?.['Condition Text'] ?? '';
@@ -375,7 +375,7 @@ export const ValidationPreviewModal = ({
         header: 'Condition Outcome',
         accessor: 'condition_outcome',
         sortable: true,
-        headerClassName: 'whitespace-nowrap min-w-[160px] max-w-[240px]',
+        headerClassName: 'whitespace-nowrap',
         filterType: 'text',
         filterValue: (r) => {
           const val = r.condition_outcome ?? r['Condition Outcome'] ?? r.raw_data?.['Condition Outcome'] ?? '';
@@ -403,7 +403,7 @@ export const ValidationPreviewModal = ({
         header: 'Final Result',
         accessor: 'final_result',
         sortable: true,
-        headerClassName: 'whitespace-nowrap font-bold text-white min-w-[100px]',
+        headerClassName: 'whitespace-nowrap font-bold text-white',
         render: (r) => <span className="break-words whitespace-pre-wrap max-w-xs block leading-snug font-bold">{getStatusBadge(r.final_result || r.result, true)}</span>,
         category: 'Validation'
       },
@@ -411,7 +411,7 @@ export const ValidationPreviewModal = ({
         header: 'Final Remarks',
         accessor: 'final_remarks',
         sortable: true,
-        headerClassName: 'whitespace-nowrap min-w-[140px] max-w-[240px]',
+        headerClassName: 'whitespace-nowrap',
         render: (r) => <span className="text-slate-700 dark:text-[var(--text-primary)] break-words whitespace-pre-wrap max-w-sm block leading-snug font-medium text-xs">{r.final_remarks || ''}</span>,
         category: 'Validation'
       },
@@ -513,12 +513,10 @@ export const ValidationPreviewModal = ({
       fixedEndCols.push({
         ...baseRemarkCol,
         draggable: false,
-        headerClassName: `sticky top-0 right-0 z-30 bg-[#24a1dd] text-white ${
-          isRemarkLeftmostSticky ? 'border-l border-[#136691]' : ''
-        } border-r border-[#1a8bc0] whitespace-nowrap min-w-[200px] w-[200px] max-w-[200px] ${baseRemarkCol.headerClassName || ''}`,
-        cellClassName: `sticky right-0 z-10 bg-white dark:bg-[var(--bg-surface)] group-hover:bg-slate-50 dark:group-hover:bg-[var(--bg-muted)] ${
-          isRemarkLeftmostSticky ? 'border-l border-[var(--border-strong)]' : ''
-        } border-r border-[var(--border)] border-b border-[var(--border)] min-w-[200px] w-[200px] max-w-[200px] ${baseRemarkCol.cellClassName || ''}`,
+        headerClassName: `sticky top-0 right-0 z-30 bg-[#24a1dd] text-white ${isRemarkLeftmostSticky ? 'border-l border-[#136691]' : ''
+          } border-r border-[#1a8bc0] whitespace-nowrap min-w-[200px] w-[200px] max-w-[200px] ${baseRemarkCol.headerClassName || ''}`,
+        cellClassName: `sticky right-0 z-10 bg-white dark:bg-[var(--bg-surface)] group-hover:bg-slate-50 dark:group-hover:bg-[var(--bg-muted)] ${isRemarkLeftmostSticky ? 'border-l border-[var(--border-strong)]' : ''
+          } border-r border-[var(--border)] border-b border-[var(--border)] min-w-[200px] w-[200px] max-w-[200px] ${baseRemarkCol.cellClassName || ''}`,
         style: {
           right: '0px',
           width: '200px',
@@ -748,11 +746,10 @@ export const ValidationPreviewModal = ({
             <button
               type="button"
               onClick={() => setActiveSheet('results')}
-              className={`flex-1 sm:flex-none px-3 sm:px-5 h-[34px] flex items-center justify-center gap-1.5 sm:gap-2 text-xs font-bold transition-all rounded-t-lg cursor-pointer ${
-                activeSheet === 'results'
-                  ? 'bg-[var(--bg-surface)] text-[var(--text-primary)] border-t-2 border-t-[var(--primary)] border-x border-[var(--border)] shadow-xs'
-                  : 'bg-transparent text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-elevated)]'
-              }`}
+              className={`flex-1 sm:flex-none px-3 sm:px-5 h-[34px] flex items-center justify-center gap-1.5 sm:gap-2 text-xs font-bold transition-all rounded-t-lg cursor-pointer ${activeSheet === 'results'
+                ? 'bg-[var(--bg-surface)] text-[var(--text-primary)] border-t-2 border-t-[var(--primary)] border-x border-[var(--border)] shadow-xs'
+                : 'bg-transparent text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-elevated)]'
+                }`}
             >
               <svg className="w-3.5 h-3.5 text-[var(--primary)]" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
                 <path strokeLinecap="round" strokeLinejoin="round" d="M3 10h18M3 14h18m-9-4v8m-7 0h14a2 2 0 002-2V8a2 2 0 00-2-2H5a2 2 0 00-2 2v8a2 2 0 002 2z" />
@@ -763,11 +760,10 @@ export const ValidationPreviewModal = ({
             <button
               type="button"
               onClick={() => setActiveSheet('summary')}
-              className={`flex-1 sm:flex-none px-3 sm:px-5 h-[34px] flex items-center justify-center gap-1.5 sm:gap-2 text-xs font-bold transition-all rounded-t-lg cursor-pointer ${
-                activeSheet === 'summary'
-                  ? 'bg-[var(--bg-surface)] text-[var(--text-primary)] border-t-2 border-t-[var(--primary)] border-x border-[var(--border)] shadow-xs'
-                  : 'bg-transparent text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-elevated)]'
-              }`}
+              className={`flex-1 sm:flex-none px-3 sm:px-5 h-[34px] flex items-center justify-center gap-1.5 sm:gap-2 text-xs font-bold transition-all rounded-t-lg cursor-pointer ${activeSheet === 'summary'
+                ? 'bg-[var(--bg-surface)] text-[var(--text-primary)] border-t-2 border-t-[var(--primary)] border-x border-[var(--border)] shadow-xs'
+                : 'bg-transparent text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-elevated)]'
+                }`}
             >
               <svg className="w-3.5 h-3.5 text-[var(--primary)]" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
                 <path strokeLinecap="round" strokeLinejoin="round" d="M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v10m-6 0a2 2 0 002 2h2a2 2 0 002-2m0 0V5a2 2 0 012-2h2a2 2 0 012 2v14a2 2 0 01-2 2h-2a2 2 0 01-2-2z" />

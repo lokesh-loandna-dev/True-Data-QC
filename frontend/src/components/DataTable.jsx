@@ -114,7 +114,7 @@ const ColumnFilterModal = ({
       const rect = triggerRef.current.getBoundingClientRect();
       const modalWidth = Math.min(isNumericCol ? 280 : 256, window.innerWidth - 24);
       let left = isLastColumn ? rect.right - modalWidth : rect.left;
-      
+
       if (left + modalWidth > window.innerWidth - 12) {
         left = window.innerWidth - modalWidth - 12;
       }
@@ -148,7 +148,7 @@ const ColumnFilterModal = ({
     if (!isOpen) return;
     const handleClickOutside = (e) => {
       if (
-        modalRef.current && 
+        modalRef.current &&
         !modalRef.current.contains(e.target) &&
         triggerRef?.current &&
         !triggerRef.current.contains(e.target)
@@ -206,7 +206,7 @@ const ColumnFilterModal = ({
   };
 
   // Check if all filtered options are currently selected
-  const isAllFilteredSelected = filteredOptions.length > 0 && filteredOptions.every(opt => 
+  const isAllFilteredSelected = filteredOptions.length > 0 && filteredOptions.every(opt =>
     selectedValues.some(v => String(v) === String(opt))
   );
 
@@ -276,11 +276,10 @@ const ColumnFilterModal = ({
           <button
             type="button"
             onClick={() => setFilterMode('condition')}
-            className={`flex-1 py-1 px-2 rounded-md transition-all text-center flex items-center justify-center gap-1.5 cursor-pointer ${
-              filterMode === 'condition'
+            className={`flex-1 py-1 px-2 rounded-md transition-all text-center flex items-center justify-center gap-1.5 cursor-pointer ${filterMode === 'condition'
                 ? 'bg-[var(--bg-surface)] text-[var(--primary)] shadow-2xs font-bold border border-[var(--border)]'
                 : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-muted)]'
-            }`}
+              }`}
           >
             <span className="font-mono text-xs font-bold">≥</span>
             <span>Condition</span>
@@ -291,11 +290,10 @@ const ColumnFilterModal = ({
           <button
             type="button"
             onClick={() => setFilterMode('values')}
-            className={`flex-1 py-1 px-2 rounded-md transition-all text-center flex items-center justify-center gap-1.5 cursor-pointer ${
-              filterMode === 'values'
+            className={`flex-1 py-1 px-2 rounded-md transition-all text-center flex items-center justify-center gap-1.5 cursor-pointer ${filterMode === 'values'
                 ? 'bg-[var(--bg-surface)] text-[var(--primary)] shadow-2xs font-bold border border-[var(--border)]'
                 : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-muted)]'
-            }`}
+              }`}
           >
             <svg className="w-3 h-3 text-current" fill="none" viewBox="0 0 24 24" stroke="currentColor">
               <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M4 6h16M4 12h16M4 18h7" />
@@ -496,9 +494,8 @@ const ColumnFilterModal = ({
                 return (
                   <label
                     key={idx}
-                    className={`flex items-center gap-2 px-2 py-1.5 hover:bg-slate-50 dark:hover:bg-[#21262d] rounded-lg cursor-pointer text-xs transition-colors ${
-                      isChecked ? 'bg-[#24A1DD]/5 dark:bg-[#24A1DD]/10 font-medium text-[#24A1DD] dark:text-[#58a6ff]' : 'text-slate-600 dark:text-[#c9d1d9]'
-                    }`}
+                    className={`flex items-center gap-2 px-2 py-1.5 hover:bg-slate-50 dark:hover:bg-[#21262d] rounded-lg cursor-pointer text-xs transition-colors ${isChecked ? 'bg-[#24A1DD]/5 dark:bg-[#24A1DD]/10 font-medium text-[#24A1DD] dark:text-[#58a6ff]' : 'text-slate-600 dark:text-[#c9d1d9]'
+                      }`}
                   >
                     <input
                       type="checkbox"
@@ -775,7 +772,7 @@ export const DataTable = ({
     for (let index = 0; index < columns.length; index++) {
       const col = columns[index];
       if (!isColumnFilterable(col)) continue;
-      
+
       const key = getColumnKey(col, index);
       if (excludeKey && key === excludeKey) continue;
 
@@ -827,7 +824,7 @@ export const DataTable = ({
         if (val === null || val === undefined) return false;
         const strVal = String(val).trim();
 
-        const matches = filterVal.some(selectedOpt => 
+        const matches = filterVal.some(selectedOpt =>
           String(selectedOpt).toLowerCase().trim() === strVal.toLowerCase()
         );
         if (!matches) return false;
@@ -870,12 +867,12 @@ export const DataTable = ({
     columns.forEach((col, index) => {
       if (!isColumnFilterable(col)) return;
       const key = getColumnKey(col, index);
-      
+
       // Filter dataset by all active filters EXCEPT the current column key
       const relevantData = data.filter(item => checkItemMatchesFilters(item, key));
 
       const set = new Set();
-      
+
       // Keep currently selected values in the list so user can see and toggle them
       const currentValue = columnFilters[key];
       if (Array.isArray(currentValue)) {
@@ -994,7 +991,7 @@ export const DataTable = ({
   const sortedData = useMemo(() => {
     if (serverSide) return data;
     if (!sortConfig.key) return filteredData;
-    
+
     const sorted = [...filteredData].sort((a, b) => {
       const colConfig = columns.find(c => c.accessor === sortConfig.key);
       let aVal = a[sortConfig.key];
@@ -1004,7 +1001,7 @@ export const DataTable = ({
         aVal = colConfig.sortValue(a);
         bVal = colConfig.sortValue(b);
       }
-      
+
       if (aVal < bVal) return sortConfig.direction === 'asc' ? -1 : 1;
       if (aVal > bVal) return sortConfig.direction === 'asc' ? 1 : -1;
       return 0;
@@ -1031,9 +1028,9 @@ export const DataTable = ({
 
   // Mobile Card View Column Categorizations
   const snoCol = useMemo(() => {
-    return columns.find(c => 
-      c.accessor === 'sno' || 
-      c.accessor === 'selection' || 
+    return columns.find(c =>
+      c.accessor === 'sno' ||
+      c.accessor === 'selection' ||
       (c.accessor === 'id' && (c.header === 'S.No' || c.header === 'S.No.'))
     );
   }, [columns]);
@@ -1043,32 +1040,32 @@ export const DataTable = ({
   }, [columns]);
 
   const primaryCol = useMemo(() => {
-    return columns.find(c => 
-      c.accessor !== 'sno' && 
-      c.accessor !== 'selection' && 
-      !(c.accessor === 'id' && (c.header === 'S.No' || c.header === 'S.No.')) && 
-      c.accessor !== 'actions' && 
+    return columns.find(c =>
+      c.accessor !== 'sno' &&
+      c.accessor !== 'selection' &&
+      !(c.accessor === 'id' && (c.header === 'S.No' || c.header === 'S.No.')) &&
+      c.accessor !== 'actions' &&
       c.accessor !== 'action'
     ) || columns[0];
   }, [columns]);
 
   const statusCol = useMemo(() => {
-    return columns.find(c => 
+    return columns.find(c =>
       c !== primaryCol &&
       c !== snoCol &&
       c !== actionCol &&
-      (c.accessor === 'status' || 
-       c.accessor === 'final_result' || 
-       c.accessor === 'result' ||
-       c.accessor === 'role' ||
-       c.accessor === 'ingestion_mode')
+      (c.accessor === 'status' ||
+        c.accessor === 'final_result' ||
+        c.accessor === 'result' ||
+        c.accessor === 'role' ||
+        c.accessor === 'ingestion_mode')
     );
   }, [columns, primaryCol, snoCol, actionCol]);
 
   const cardBodyCols = useMemo(() => {
-    return columns.filter(c => 
-      c !== snoCol && 
-      c !== actionCol && 
+    return columns.filter(c =>
+      c !== snoCol &&
+      c !== actionCol &&
       c !== primaryCol &&
       c !== statusCol &&
       c.accessor !== 'selection'
@@ -1142,9 +1139,8 @@ export const DataTable = ({
 
       {/* Table */}
       <div
-        className={`bg-[var(--bg-surface)] rounded-xl shadow-sm border border-[var(--border)] flex flex-col min-h-0 overflow-hidden ${
-          maxHeight === '100%' ? 'flex-1 h-full' : 'h-auto'
-        }`}
+        className={`bg-[var(--bg-surface)] rounded-xl shadow-sm border border-[var(--border)] flex flex-col min-h-0 overflow-hidden ${maxHeight === '100%' ? 'flex-1 h-full' : 'h-auto'
+          }`}
         style={maxHeight && maxHeight !== '100%' && maxHeight !== 'none' ? { maxHeight: typeof maxHeight === 'number' ? `${maxHeight}px` : maxHeight } : {}}
       >
         {error && (
@@ -1249,11 +1245,10 @@ export const DataTable = ({
                     <div
                       key={currentKey}
                       onClick={(e) => handleRowClick(row, rowIndex, e)}
-                      className={`bg-[var(--bg-surface)] border rounded-xl p-3.5 shadow-2xs transition-all flex flex-col gap-2.5 ${
-                        isExpanded
+                      className={`bg-[var(--bg-surface)] border rounded-xl p-3.5 shadow-2xs transition-all flex flex-col gap-2.5 ${isExpanded
                           ? 'border-[var(--primary)]/60 bg-sky-50/20 dark:bg-[var(--primary-soft)]/20 ring-1 ring-[var(--primary)]/20'
                           : 'border-[var(--border)] hover:border-[var(--border-strong)]'
-                      } ${(expandOnRowClick || onRowClick) ? 'cursor-pointer active:scale-[0.99]' : ''}`}
+                        } ${(expandOnRowClick || onRowClick) ? 'cursor-pointer active:scale-[0.99]' : ''}`}
                     >
                       {/* Top Bar: Primary / Title, S.No, Status Badge, Expand Toggle */}
                       <div className="flex items-start justify-between gap-2.5 pb-2 border-b border-[var(--border)]/70">
@@ -1289,9 +1284,8 @@ export const DataTable = ({
                                 e.stopPropagation();
                                 handleRowExpandToggle(currentKey, row, rowIndex);
                               }}
-                              className={`p-1 rounded-md text-[var(--text-secondary)] hover:text-[var(--primary)] hover:bg-[var(--bg-elevated)] transition-transform duration-200 ${
-                                isExpanded ? 'rotate-90 text-[var(--primary)] bg-[var(--primary-soft)]' : ''
-                              }`}
+                              className={`p-1 rounded-md text-[var(--text-secondary)] hover:text-[var(--primary)] hover:bg-[var(--bg-elevated)] transition-transform duration-200 ${isExpanded ? 'rotate-90 text-[var(--primary)] bg-[var(--primary-soft)]' : ''
+                                }`}
                               aria-label={isExpanded ? "Collapse details" : "Expand details"}
                             >
                               <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2.5}>
@@ -1433,8 +1427,8 @@ export const DataTable = ({
                   const isOverThis = dragOverHeaderIdx === index;
 
                   return (
-                    <th 
-                      key={key} 
+                    <th
+                      key={key}
                       draggable={isColReorderable}
                       onDragStart={(e) => isColReorderable && handleHeaderDragStart(e, index)}
                       onDragOver={(e) => isColReorderable && handleHeaderDragOver(e, index, col)}
@@ -1445,7 +1439,7 @@ export const DataTable = ({
                       style={{ width: col.width || 'auto', ...(col.style || {}), ...(activeModalKey === key ? { zIndex: 999 } : {}) }}
                     >
                       <div className={`flex items-center justify-between gap-1.5 ${col.align === 'right' ? 'justify-end' : col.align === 'center' ? 'justify-center' : 'justify-start'}`}>
-                        <div 
+                        <div
                           className={`flex items-center gap-1 truncate ${col.sortable ? 'cursor-pointer select-none hover:text-white/80' : ''}`}
                           onClick={() => col.sortable && col.accessor ? handleSort(col.accessor) : null}
                         >
@@ -1496,11 +1490,10 @@ export const DataTable = ({
                                 e.stopPropagation();
                                 setActiveModalKey(activeModalKey === key ? null : key);
                               }}
-                              className={`p-1 rounded-md transition-all cursor-pointer flex items-center justify-center gap-1 ${
-                                hasFilter
+                              className={`p-1 rounded-md transition-all cursor-pointer flex items-center justify-center gap-1 ${hasFilter
                                   ? 'bg-white text-[#24a1dd] shadow-xs hover:bg-white/90'
                                   : 'text-white/80 hover:text-white hover:bg-white/20'
-                              }`}
+                                }`}
                               title={
                                 hasFilter
                                   ? isNumericFilter
@@ -1559,13 +1552,11 @@ export const DataTable = ({
                     <React.Fragment key={currentKey}>
                       <tr
                         onClick={(e) => handleRowClick(row, rowIndex, e)}
-                        className={`group transition-colors duration-150 border-b border-[var(--border)] ${
-                          rowIndex % 2 === 1 ? 'dark:bg-[var(--bg-muted)]' : 'dark:bg-[var(--bg-surface)]'
-                        } ${
-                          isExpanded
+                        className={`group transition-colors duration-150 border-b border-[var(--border)] ${rowIndex % 2 === 1 ? 'dark:bg-[var(--bg-muted)]' : 'dark:bg-[var(--bg-surface)]'
+                          } ${isExpanded
                             ? 'bg-sky-50/40 dark:bg-[var(--primary-soft)] border-b-0'
                             : 'hover:bg-[#24A1DD]/[0.03] dark:hover:bg-[rgba(255,255,255,0.04)]'
-                        } ${(expandOnRowClick || onRowClick) ? 'cursor-pointer' : ''}`}
+                          } ${(expandOnRowClick || onRowClick) ? 'cursor-pointer' : ''}`}
                       >
                         {columns.map((col, colIndex) => (
                           <td
@@ -1636,7 +1627,7 @@ export const DataTable = ({
                 {((currentPage - 1) * itemsPerPage) + 1}–{Math.min(currentPage * itemsPerPage, totalEntries)} of {totalEntries}
               </span>
             </div>
-            
+
             {/* Bottom Row on mobile: Desktop range info + Navigation Buttons */}
             <div className="w-full sm:w-auto flex items-center justify-between sm:justify-end gap-2 sm:gap-4">
               <span className="hidden sm:inline text-xs sm:text-sm text-slate-600 dark:text-[var(--text-secondary)]">

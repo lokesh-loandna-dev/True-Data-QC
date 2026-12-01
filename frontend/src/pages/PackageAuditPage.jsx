@@ -319,9 +319,9 @@ const PackageAuditPage = () => {
         accessor: 'data_field',
         sortable: true,
         draggable: false,
-        headerClassName: 'sticky top-0 left-0 z-40 bg-[#24a1dd] border-r border-black/20 shadow-[2px_0_4px_-1px_rgba(0,0,0,0.08)] text-white whitespace-nowrap min-w-[120px] sm:min-w-[140px]',
-        cellClassName: 'sticky left-0 z-10 bg-white dark:bg-[var(--bg-surface)] group-hover:bg-slate-50 dark:group-hover:bg-[var(--bg-elevated)] border-r border-black/20 dark:border-white/20 shadow-[2px_0_4px_-1px_rgba(0,0,0,0.08)] whitespace-nowrap min-w-[120px] sm:min-w-[140px]',
-        render: (r) => <span className="font-semibold text-slate-900 dark:text-[var(--text-primary)]">{r.data_field}</span>,
+        headerClassName: 'sticky top-0 left-0 z-40 bg-[#24a1dd] border-r border-black/20 shadow-[2px_0_4px_-1px_rgba(0,0,0,0.08)] text-white whitespace-nowrap',
+        cellClassName: 'sticky left-0 z-10 bg-white dark:bg-[var(--bg-surface)] group-hover:bg-slate-50 dark:group-hover:bg-[var(--bg-elevated)] border-r border-black/20 dark:border-white/20 shadow-[2px_0_4px_-1px_rgba(0,0,0,0.08)] whitespace-normal break-words',
+        render: (r) => <span className="font-semibold text-slate-900 dark:text-[var(--text-primary)] break-words whitespace-normal max-w-[220px] block leading-snug">{r.data_field}</span>,
         category: 'Excel Column'
       },
       loan_id: {
@@ -329,14 +329,14 @@ const PackageAuditPage = () => {
         accessor: 'loan_id',
         sortable: true,
         filterable: false,
-        render: (r) => <span className="whitespace-nowrap font-medium text-slate-600 dark:text-[var(--text-secondary)]">{r.loan_id || '-'}</span>,
+        render: (r) => <span className="break-words whitespace-normal font-medium text-slate-600 dark:text-[var(--text-secondary)] leading-snug">{r.loan_id || '-'}</span>,
         category: 'Excel Column'
       },
       data_label: {
         header: 'Data Label',
         accessor: 'data_label',
         sortable: true,
-        render: (r) => <span className="font-mono text-slate-600 dark:text-[var(--text-secondary)]">{r.data_label}</span>,
+        render: (r) => <span className="font-mono text-slate-600 dark:text-[var(--text-secondary)] break-words whitespace-normal max-w-xs block leading-snug">{r.data_label}</span>,
         category: 'Excel Column'
       },
       true_data: {
@@ -401,7 +401,7 @@ const PackageAuditPage = () => {
         sortable: false,
         filterable: false,
         render: () => (
-          <span className="font-mono text-xs font-semibold text-slate-700 dark:text-[var(--text-primary)] whitespace-nowrap">
+          <span className="font-mono text-xs font-semibold text-slate-700 dark:text-[var(--text-primary)] break-words whitespace-normal max-w-[200px] block leading-snug">
             {loanId || '-'}
           </span>
         ),
@@ -413,7 +413,7 @@ const PackageAuditPage = () => {
         sortable: false,
         filterable: false,
         render: () => (
-          <span className="text-xs font-semibold text-slate-700 dark:text-[var(--text-primary)] whitespace-nowrap">
+          <span className="text-xs font-semibold text-slate-700 dark:text-[var(--text-primary)] break-words whitespace-normal max-w-[200px] block leading-snug">
             {packageUsername || '-'}
           </span>
         ),
@@ -425,7 +425,7 @@ const PackageAuditPage = () => {
         sortable: false,
         filterable: false,
         render: () => (
-          <span className="text-xs text-slate-600 dark:text-[var(--text-secondary)] whitespace-nowrap">
+          <span className="text-xs text-slate-600 dark:text-[var(--text-secondary)] break-all whitespace-normal max-w-[220px] block leading-snug">
             {packageEmail || '-'}
           </span>
         ),
@@ -438,7 +438,7 @@ const PackageAuditPage = () => {
         header: 'Condition Text',
         accessor: 'condition_text',
         sortable: true,
-        headerClassName: 'whitespace-nowrap min-w-[180px] max-w-[280px]',
+        headerClassName: 'whitespace-nowrap',
         filterType: 'text',
         filterValue: (r) => {
           const val = r.condition_text ?? r['Condition Text'] ?? r.raw_data?.['Condition Text'] ?? '';
@@ -456,7 +456,7 @@ const PackageAuditPage = () => {
         header: 'Condition Outcome',
         accessor: 'condition_outcome',
         sortable: true,
-        headerClassName: 'whitespace-nowrap min-w-[160px] max-w-[240px]',
+        headerClassName: 'whitespace-nowrap',
         filterType: 'text',
         filterValue: (r) => {
           const val = r.condition_outcome ?? r['Condition Outcome'] ?? r.raw_data?.['Condition Outcome'] ?? '';
@@ -484,7 +484,7 @@ const PackageAuditPage = () => {
         header: 'Final Result',
         accessor: 'final_result',
         sortable: true,
-        headerClassName: 'whitespace-nowrap font-bold text-white min-w-[100px]',
+        headerClassName: 'whitespace-nowrap font-bold text-white',
         render: (r) => <span className="break-words whitespace-pre-wrap max-w-xs block leading-snug font-bold">{getStatusBadge(r.final_result || r.result, true)}</span>,
         category: 'Validation'
       },
@@ -492,7 +492,7 @@ const PackageAuditPage = () => {
         header: 'Final Remarks',
         accessor: 'final_remarks',
         sortable: true,
-        headerClassName: 'whitespace-nowrap min-w-[140px] max-w-[240px]',
+        headerClassName: 'whitespace-nowrap',
         render: (r) => <span className="text-slate-700 dark:text-[var(--text-primary)] break-words whitespace-pre-wrap max-w-sm block leading-snug font-medium text-xs">{r.final_remarks || ''}</span>,
         category: 'Validation'
       },
