@@ -3,6 +3,8 @@ import json
 import math
 import re
 from fastapi import APIRouter, UploadFile, File, HTTPException, Query, Depends
+from pydantic import BaseModel
+from typing import Any
 from sqlalchemy import text
 from app.database.connection import engine
 from app.security import get_current_user_id, is_any_admin
@@ -83,7 +85,7 @@ def _reload_dict_meta_cache(version=None):
             for col in _DD_ALL_COLUMNS:
                 try:
                     distinct_vals = conn.execute(text(f"""
-                        SELECT DISTINCT TOP 100 [{col}]
+                        SELECT DISTINCT [{col}]
                         FROM dbo.data_dictionary
                         WHERE [{col}] IS NOT NULL AND [{col}] != ''
                         ORDER BY [{col}] ASC
@@ -204,15 +206,28 @@ async def upload_data_dictionary(
         raise HTTPException(status_code=500, detail=str(e))
 
 
-@router.get("/")
-def get_data_dictionary(
-    page: int = Query(1, ge=1),
-    limit: int = Query(10, ge=1, le=500000),
-    search: str = Query(None, description="Search across columns"),
-    sort_by: str = Query("id", description="Column to sort by"),
-    sort_order: str = Query("asc", description="Sort order (asc or desc)"),
-    filters: str = Query(None, description="JSON string of column filters"),
-    user_id: int = Depends(get_current_user_id)
+_MAX_SQL_IN_PARAMS = 1500
+_NUMERIC_OPS = {"=", "!=", ">", ">=", "<", "<="}
+
+
+class DataDictionaryQueryRequest(BaseModel):
+    page: int = 1
+    limit: int = 10
+    search: str | None = None
+    sort_by: str = "id"
+    sort_order: str = "asc"
+    filters: dict[str, Any] | None = None
+
+
+def _query_data_dictionary(
+    *,
+    page: int,
+    limit: int,
+    search: str | None,
+    sort_by: str,
+    sort_order: str,
+    filter_dict: dict[str, Any] | None,
+    user_id: int,
 ):
     if not engine:
         raise HTTPException(status_code=500, detail="Database connection not initialized")
@@ -241,21 +256,13 @@ def get_data_dictionary(
     else:
         user_selected = all_display_cols
 
-    if hasattr(sort_order, "default"):
-        sort_order = sort_order.default or "asc"
-    if hasattr(sort_by, "default"):
-        sort_by = sort_by.default or "id"
-    if hasattr(search, "default"):
-        search = search.default
-    if hasattr(filters, "default"):
-        filters = filters.default
-
     if sort_by not in _VALID_SORT_COLS:
         sort_by = "id"
     sort_order = "DESC" if str(sort_order).lower() == "desc" else "ASC"
 
     where_clauses = []
     params = {}
+    post_filter_sets: dict[str, set[str]] = {}
 
     if search:
         search_cols = _DD_ALL_COLUMNS
@@ -263,52 +270,116 @@ def get_data_dictionary(
         where_clauses.append("(" + " OR ".join(or_conditions) + ")")
         params["search"] = f"%{search}%"
 
-    if filters:
-        try:
-            filter_dict = json.loads(filters)
-            if isinstance(filter_dict, dict):
-                f_idx = 0
-                filterable = _DD_ALL_COLUMNS_SET | {"id"}
-                for col_name, val in filter_dict.items():
-                    if col_name not in filterable:
+    if isinstance(filter_dict, dict):
+        f_idx = 0
+        filterable = _DD_ALL_COLUMNS_SET | {"id"}
+        for col_name, val in filter_dict.items():
+            if col_name not in filterable:
+                continue
+            if isinstance(val, dict) and val.get("type") == "number":
+                op = val.get("operator", "=")
+                raw_v1 = val.get("value")
+                raw_v2 = val.get("value2")
+                if raw_v1 is None or str(raw_v1).strip() == "":
+                    continue
+                try:
+                    num1 = float(raw_v1) if "." in str(raw_v1) else int(raw_v1)
+                except (ValueError, TypeError):
+                    continue
+                if op == "between" and raw_v2 is not None and str(raw_v2).strip() != "":
+                    try:
+                        num2 = float(raw_v2) if "." in str(raw_v2) else int(raw_v2)
+                    except (ValueError, TypeError):
                         continue
-                    if isinstance(val, list) and val:
-                        param_names = []
-                        for item in val:
-                            p_name = f"f_{f_idx}"
-                            param_names.append(f":{p_name}")
-                            params[p_name] = str(item)
-                            f_idx += 1
-                        where_clauses.append(f"[{col_name}] IN ({', '.join(param_names)})")
-                    elif isinstance(val, str) and val.strip():
+                    p1, p2 = f"f_{f_idx}", f"f_{f_idx + 1}"
+                    f_idx += 2
+                    params[p1] = num1
+                    params[p2] = num2
+                    where_clauses.append(f"[{col_name}] BETWEEN :{p1} AND :{p2}")
+                elif op in _NUMERIC_OPS:
+                    p1 = f"f_{f_idx}"
+                    f_idx += 1
+                    params[p1] = num1
+                    where_clauses.append(f"[{col_name}] {op} :{p1}")
+            elif isinstance(val, list) and val:
+                selected_strs = [str(item) for item in val]
+                if len(selected_strs) + f_idx <= _MAX_SQL_IN_PARAMS:
+                    param_names = []
+                    for item in selected_strs:
                         p_name = f"f_{f_idx}"
-                        where_clauses.append(f"[{col_name}] LIKE :{p_name}")
-                        params[p_name] = f"%{val.strip()}%"
+                        param_names.append(f":{p_name}")
+                        params[p_name] = item
                         f_idx += 1
-        except Exception:
-            pass
+                    where_clauses.append(f"[{col_name}] IN ({', '.join(param_names)})")
+                else:
+                    # Avoid SQL Server's 2,100-parameter limit by inverting to NOT IN when most options are selected
+                    all_opts = filter_options.get(col_name)
+                    if all_opts:
+                        selected_set = set(selected_strs)
+                        excluded = [opt for opt in all_opts if opt not in selected_set]
+                        if not excluded:
+                            where_clauses.append(f"([{col_name}] IS NOT NULL AND [{col_name}] != '')")
+                        elif len(excluded) + f_idx <= _MAX_SQL_IN_PARAMS:
+                            param_names = []
+                            for item in excluded:
+                                p_name = f"f_{f_idx}"
+                                param_names.append(f":{p_name}")
+                                params[p_name] = item
+                                f_idx += 1
+                            where_clauses.append(
+                                f"([{col_name}] IS NOT NULL AND [{col_name}] != '' AND [{col_name}] NOT IN ({', '.join(param_names)}))"
+                            )
+                        else:
+                            post_filter_sets[col_name] = selected_set
+                    else:
+                        post_filter_sets[col_name] = set(selected_strs)
+            elif isinstance(val, str) and val.strip():
+                p_name = f"f_{f_idx}"
+                where_clauses.append(f"[{col_name}] LIKE :{p_name}")
+                params[p_name] = f"%{val.strip()}%"
+                f_idx += 1
 
     where_clause = ""
     if where_clauses:
         where_clause = "WHERE " + " AND ".join(where_clauses)
 
     with engine.connect() as conn:
-        count_query = f"SELECT COUNT(*) FROM dbo.data_dictionary {where_clause}"
-        total_records = conn.execute(text(count_query), params).scalar()
+        if post_filter_sets:
+            # Rare fallback when both included and excluded lists exceed _MAX_SQL_IN_PARAMS
+            data_query = f"""
+            SELECT *
+            FROM dbo.data_dictionary
+            {where_clause}
+            ORDER BY [{sort_by}] {sort_order}
+            """
+            rows = conn.execute(text(data_query), params).mappings().all()
+            filtered = [
+                dict(row) for row in rows
+                if all(
+                    row.get(col) is not None and str(row.get(col)) in allowed
+                    for col, allowed in post_filter_sets.items()
+                )
+            ]
+            total_records = len(filtered)
+            offset = (page - 1) * limit
+            data = filtered[offset:offset + limit]
+        else:
+            count_query = f"SELECT COUNT(*) FROM dbo.data_dictionary {where_clause}"
+            total_records = conn.execute(text(count_query), params).scalar()
 
-        offset = (page - 1) * limit
-        data_query = f"""
-        SELECT *
-        FROM dbo.data_dictionary
-        {where_clause}
-        ORDER BY [{sort_by}] {sort_order}
-        OFFSET :offset ROWS FETCH NEXT :limit ROWS ONLY
-        """
-        params["offset"] = offset
-        params["limit"] = limit
+            offset = (page - 1) * limit
+            data_query = f"""
+            SELECT *
+            FROM dbo.data_dictionary
+            {where_clause}
+            ORDER BY [{sort_by}] {sort_order}
+            OFFSET :offset ROWS FETCH NEXT :limit ROWS ONLY
+            """
+            params["offset"] = offset
+            params["limit"] = limit
 
-        result = conn.execute(text(data_query), params).mappings().all()
-        data = [dict(row) for row in result]
+            result = conn.execute(text(data_query), params).mappings().all()
+            data = [dict(row) for row in result]
 
     return {
         "data": data,
@@ -320,6 +391,63 @@ def get_data_dictionary(
         "user_selected_columns": user_selected,
         "filter_options": filter_options
     }
+
+
+@router.get("/")
+def get_data_dictionary(
+    page: int = Query(1, ge=1),
+    limit: int = Query(10, ge=1, le=500000),
+    search: str = Query(None, description="Search across columns"),
+    sort_by: str = Query("id", description="Column to sort by"),
+    sort_order: str = Query("asc", description="Sort order (asc or desc)"),
+    filters: str = Query(None, description="JSON string of column filters"),
+    user_id: int = Depends(get_current_user_id)
+):
+    if hasattr(sort_order, "default"):
+        sort_order = sort_order.default or "asc"
+    if hasattr(sort_by, "default"):
+        sort_by = sort_by.default or "id"
+    if hasattr(search, "default"):
+        search = search.default
+    if hasattr(filters, "default"):
+        filters = filters.default
+
+    filter_dict = None
+    if filters:
+        try:
+            parsed = json.loads(filters)
+            if isinstance(parsed, dict):
+                filter_dict = parsed
+        except Exception:
+            pass
+
+    return _query_data_dictionary(
+        page=page,
+        limit=limit,
+        search=search,
+        sort_by=sort_by,
+        sort_order=sort_order,
+        filter_dict=filter_dict,
+        user_id=user_id,
+    )
+
+
+@router.post("/query")
+def query_data_dictionary(
+    body: DataDictionaryQueryRequest,
+    user_id: int = Depends(get_current_user_id)
+):
+    page = max(1, body.page)
+    limit = max(1, min(body.limit, 500000))
+    return _query_data_dictionary(
+        page=page,
+        limit=limit,
+        search=body.search,
+        sort_by=body.sort_by,
+        sort_order=body.sort_order,
+        filter_dict=body.filters,
+        user_id=user_id,
+    )
 
 
 @router.delete("/clear-all")

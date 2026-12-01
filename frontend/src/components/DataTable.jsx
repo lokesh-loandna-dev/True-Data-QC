@@ -25,6 +25,8 @@ export const isNumericFilterActive = (val) => {
   );
 };
 
+const FILTER_OPTIONS_PAGE_SIZE = 200;
+
 // Small modal popover for column filtering (supports both condition-based numeric filtering and multi-select values)
 const ColumnFilterModal = ({
   col,
@@ -39,6 +41,7 @@ const ColumnFilterModal = ({
   triggerRef
 }) => {
   const [modalSearch, setModalSearch] = useState('');
+  const [visibleLimit, setVisibleLimit] = useState(FILTER_OPTIONS_PAGE_SIZE);
   const modalRef = useRef(null);
   const [coords, setCoords] = useState(null);
 
@@ -99,6 +102,7 @@ const ColumnFilterModal = ({
         setNumValue2('');
       }
       setModalSearch('');
+      setVisibleLimit(FILTER_OPTIONS_PAGE_SIZE);
     }
   }, [isOpen, currentValue, isExplicitNumeric]);
 
@@ -165,6 +169,16 @@ const ColumnFilterModal = ({
     const query = modalSearch.toLowerCase().trim();
     return options.filter(opt => String(opt).toLowerCase().includes(query));
   }, [options, modalSearch]);
+
+  useEffect(() => {
+    setVisibleLimit(FILTER_OPTIONS_PAGE_SIZE);
+  }, [modalSearch]);
+
+  const visibleOptions = useMemo(
+    () => filteredOptions.slice(0, visibleLimit),
+    [filteredOptions, visibleLimit]
+  );
+  const hasMoreOptions = filteredOptions.length > visibleLimit;
 
   if (!isOpen || !coords) return null;
 
@@ -488,25 +502,36 @@ const ColumnFilterModal = ({
                 No matching options
               </div>
             ) : (
-              filteredOptions.map((opt, idx) => {
-                const optString = String(opt);
-                const isChecked = selectedValues.some(v => String(v) === optString);
-                return (
-                  <label
-                    key={idx}
-                    className={`flex items-center gap-2 px-2 py-1.5 hover:bg-slate-50 dark:hover:bg-[#21262d] rounded-lg cursor-pointer text-xs transition-colors ${isChecked ? 'bg-[#24A1DD]/5 dark:bg-[#24A1DD]/10 font-medium text-[#24A1DD] dark:text-[#58a6ff]' : 'text-slate-600 dark:text-[#c9d1d9]'
-                      }`}
+              <>
+                {visibleOptions.map((opt, idx) => {
+                  const optString = String(opt);
+                  const isChecked = selectedValues.some(v => String(v) === optString);
+                  return (
+                    <label
+                      key={idx}
+                      className={`flex items-center gap-2 px-2 py-1.5 hover:bg-slate-50 dark:hover:bg-[#21262d] rounded-lg cursor-pointer text-xs transition-colors ${isChecked ? 'bg-[#24A1DD]/5 dark:bg-[#24A1DD]/10 font-medium text-[#24A1DD] dark:text-[#58a6ff]' : 'text-slate-600 dark:text-[#c9d1d9]'
+                        }`}
+                    >
+                      <input
+                        type="checkbox"
+                        checked={isChecked}
+                        onChange={() => handleToggleOption(optString)}
+                        className="w-3.5 h-3.5 rounded border-slate-300 text-[#24A1DD] focus:ring-[#24A1DD]/30 cursor-pointer accent-[#24A1DD]"
+                      />
+                      <span className="truncate" title={optString}>{optString}</span>
+                    </label>
+                  );
+                })}
+                {hasMoreOptions && (
+                  <button
+                    type="button"
+                    onClick={() => setVisibleLimit(prev => prev + FILTER_OPTIONS_PAGE_SIZE)}
+                    className="w-full py-1.5 px-2 text-center text-[11px] font-semibold text-[#24A1DD] hover:bg-slate-100/70 dark:hover:bg-[#21262d]/70 rounded-lg transition-colors cursor-pointer"
                   >
-                    <input
-                      type="checkbox"
-                      checked={isChecked}
-                      onChange={() => handleToggleOption(optString)}
-                      className="w-3.5 h-3.5 rounded border-slate-300 text-[#24A1DD] focus:ring-[#24A1DD]/30 cursor-pointer accent-[#24A1DD]"
-                    />
-                    <span className="truncate" title={optString}>{optString}</span>
-                  </label>
-                );
-              })
+                    Show more ({filteredOptions.length - visibleLimit} remaining)
+                  </button>
+                )}
+              </>
             )}
           </div>
 

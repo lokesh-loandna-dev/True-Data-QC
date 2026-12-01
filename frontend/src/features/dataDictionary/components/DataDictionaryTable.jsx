@@ -42,6 +42,7 @@ const DataDictionaryTable = () => {
       header: 'ID',
       accessor: 'id',
       sortable: true,
+      filterType: 'number',
       cellClassName: 'whitespace-nowrap',
       render: (row) => <span className="text-[var(--text-secondary)] font-mono text-xs">#{row.id}</span>,
     },

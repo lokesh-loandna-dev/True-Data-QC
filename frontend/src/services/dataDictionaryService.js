@@ -8,15 +8,24 @@ export const dataDictionaryService = {
   },
 
   getDataDictionary: async (params = {}) => {
+    const hasFilters = params.filters && Object.keys(params.filters).length > 0;
+    if (hasFilters) {
+      return api.post('/api/data-dictionary/query', {
+        page: params.page || 1,
+        limit: params.limit || 10,
+        search: params.search || null,
+        sort_by: params.sortBy || 'id',
+        sort_order: params.sortOrder || 'asc',
+        filters: params.filters,
+      });
+    }
+
     const query = new URLSearchParams();
     if (params.page) query.append('page', params.page);
     if (params.limit) query.append('limit', params.limit);
     if (params.search) query.append('search', params.search);
     if (params.sortBy) query.append('sort_by', params.sortBy);
     if (params.sortOrder) query.append('sort_order', params.sortOrder);
-    if (params.filters && Object.keys(params.filters).length > 0) {
-      query.append('filters', JSON.stringify(params.filters));
-    }
 
     const queryString = query.toString();
     const endpoint = `/api/data-dictionary/${queryString ? `?${queryString}` : ''}`;
