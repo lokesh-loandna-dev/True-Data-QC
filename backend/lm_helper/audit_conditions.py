@@ -25,9 +25,9 @@ import condition_validation as cv
 
 # Must match validate_loan_files_v5.py, so the audit and the validator can
 # never disagree about what is automatable.
-__version__ = "5.24.0"
+__version__ = "5.27.0"
 
-REQUIRED_CONDITION_VERSION = "5.24.0"
+REQUIRED_CONDITION_VERSION = "5.27.0"
 
 
 def _version_tuple(text):
@@ -89,6 +89,7 @@ FAMILY_NOTES = {
     "COND_ALLOWED_SET": "If the referenced field matches, this must be one of a list",
     "COND_FORMAT": "If the referenced field matches, this must meet a character format",
     "MUST_BE_BLANK": "The field must carry no value",
+    "NOT_NUMERIC": "The value must not be purely numeric",
     "COND_NOT_EQUALS": "If the referenced field matches, this must not equal value(s)",
     "MATCH_FIELD": "Must equal the value of another field",
     "OTHER_FIELD": "Constrains a different field named in the sentence",

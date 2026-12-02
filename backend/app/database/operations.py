@@ -104,7 +104,9 @@ def create_audit_log(log_level: str, action: str, username: str, email: str, iss
                 }
             )
             return True
-    except Exception:
+    except Exception as e:
+        import sys
+        print(f"[AUDIT-DB-FAIL] action={action} email={email} error={e}", file=sys.stderr, flush=True)
         return False
 
 def get_audit_logs(limit: int = 100):
@@ -169,7 +171,7 @@ def save_user_column_preferences(user_id: int, table_key: str, selected_columns:
         with engine.begin() as conn:
             conn.execute(
                 text("""
-                MERGE dbo.user_column_preferences AS target
+                MERGE dbo.user_column_preferences WITH (HOLDLOCK) AS target
                 USING (SELECT :uid AS user_id, :key AS table_key) AS source
                 ON (target.user_id = source.user_id AND target.table_key = source.table_key)
                 WHEN MATCHED THEN

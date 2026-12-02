@@ -60,7 +60,7 @@ def _retry_on_deadlock(fn, max_retries: int = 3):
             return fn()
         except Exception as exc:
             if attempt < max_retries - 1 and _is_deadlock(exc):
-                time.sleep(0.05 * (2 ** attempt) + random.random() * 0.05)
+                time.sleep(0.1 * (2 ** attempt) + random.random() * 0.5)
                 continue
             raise
 
@@ -168,7 +168,9 @@ def reload_dict_cache(version=None):
                 "SELECT COUNT(*) FROM INFORMATION_SCHEMA.TABLES WHERE TABLE_NAME = 'data_dictionary'"
             )).scalar()
             if table_exists:
-                rows = conn.execute(text("SELECT * FROM dbo.data_dictionary")).mappings().all()
+                rows = conn.execute(text(
+                    "SELECT field_name, field_label, data_type, field_enumerations FROM dbo.data_dictionary"
+                )).mappings().all()
                 DATA_DICT = _build_dict_df(rows)
             else:
                 DATA_DICT = _build_dict_df([])
@@ -733,6 +735,42 @@ def save_loan_package(body: LoanSaveRequest, user_id: int = Depends(get_current_
         )
         """)
 
+        # Pre-build all record params outside the transaction so the write lock
+        # is held only for the actual INSERTs, not the CPU-bound dict/string work.
+        all_record_params = []
+        for r in body.records:
+            raw_dict = dict(r.raw_data) if isinstance(r.raw_data, dict) else {}
+            raw_dict["ingestion_mode"] = stored_mode
+            if r.condition_text is not None and "Condition Text" not in raw_dict:
+                raw_dict["Condition Text"] = r.condition_text
+            if r.condition_outcome is not None and "Condition Outcome" not in raw_dict:
+                raw_dict["Condition Outcome"] = r.condition_outcome
+            raw_dict.pop("condition_text", None)
+            raw_dict.pop("condition_outcome", None)
+            all_record_params.append({
+                "package_id": None,  # filled in after INSERT of package header
+                "loan_id": str(r.loan_id) if r.loan_id is not None else None,
+                "data_field": str(r.data_field) if r.data_field is not None else None,
+                "data_label": str(r.data_label) if r.data_label is not None else None,
+                "true_data": str(r.true_data) if r.true_data is not None else None,
+                "dictionary_match_status": str(r.dictionary_match_status) if r.dictionary_match_status is not None else None,
+                "data_type_validation": str(r.data_type_validation) if r.data_type_validation is not None else None,
+                "data_type_remarks": str(r.data_type_remarks) if r.data_type_remarks is not None else None,
+                "numeric_format_flag": str(r.numeric_format_flag) if r.numeric_format_flag is not None else None,
+                "enum_validation": str(r.enum_validation) if r.enum_validation is not None else None,
+                "enum_remarks": str(r.enum_remarks) if r.enum_remarks is not None else None,
+                "macro_validation_result": str(r.macro_validation_result) if r.macro_validation_result is not None else None,
+                "result": str(r.result) if r.result is not None else None,
+                "final_result": str(r.final_result) if r.final_result is not None else (str(r.result) if r.result is not None else None),
+                "final_remarks": str(r.final_remarks) if r.final_remarks is not None else None,
+                "condition_validation": str(r.condition_validation) if r.condition_validation is not None else None,
+                "condition_rule_type": str(r.condition_rule_type) if r.condition_rule_type is not None else None,
+                "condition_remarks": str(r.condition_remarks) if r.condition_remarks is not None else None,
+                "action": str(r.action) if r.action is not None else None,
+                "remark": str(r.remark) if r.remark is not None else None,
+                "raw_data": json.dumps(raw_dict) if raw_dict else None,
+            })
+
         def _do_save():
             with engine.begin() as conn:
                 has_mode_col = _check_has_ingestion_mode_col(conn)
@@ -773,45 +811,12 @@ def save_loan_package(body: LoanSaveRequest, user_id: int = Depends(get_current_
 
                 pkg_id = conn.execute(insert_package_sql, pkg_params).scalar()
 
-                # Bulk insert records in chunks
+                # Bulk insert pre-built params in chunks (CPU work already done above)
                 chunk_size = 1000
-                for i in range(0, len(body.records), chunk_size):
-                    chunk = body.records[i:i + chunk_size]
-                    record_params = []
-                    for r in chunk:
-                        raw_dict = dict(r.raw_data) if isinstance(r.raw_data, dict) else {}
-                        raw_dict["ingestion_mode"] = stored_mode
-                        if r.condition_text is not None and "Condition Text" not in raw_dict:
-                            raw_dict["Condition Text"] = r.condition_text
-                        if r.condition_outcome is not None and "Condition Outcome" not in raw_dict:
-                            raw_dict["Condition Outcome"] = r.condition_outcome
-                        raw_dict.pop("condition_text", None)
-                        raw_dict.pop("condition_outcome", None)
-
-                        record_params.append({
-                            "package_id": pkg_id,
-                            "loan_id": str(r.loan_id) if r.loan_id is not None else None,
-                            "data_field": str(r.data_field) if r.data_field is not None else None,
-                            "data_label": str(r.data_label) if r.data_label is not None else None,
-                            "true_data": str(r.true_data) if r.true_data is not None else None,
-                            "dictionary_match_status": str(r.dictionary_match_status) if r.dictionary_match_status is not None else None,
-                            "data_type_validation": str(r.data_type_validation) if r.data_type_validation is not None else None,
-                            "data_type_remarks": str(r.data_type_remarks) if r.data_type_remarks is not None else None,
-                            "numeric_format_flag": str(r.numeric_format_flag) if r.numeric_format_flag is not None else None,
-                            "enum_validation": str(r.enum_validation) if r.enum_validation is not None else None,
-                            "enum_remarks": str(r.enum_remarks) if r.enum_remarks is not None else None,
-                            "macro_validation_result": str(r.macro_validation_result) if r.macro_validation_result is not None else None,
-                            "result": str(r.result) if r.result is not None else None,
-                            "final_result": str(r.final_result) if r.final_result is not None else (str(r.result) if r.result is not None else None),
-                            "final_remarks": str(r.final_remarks) if r.final_remarks is not None else None,
-                            "condition_validation": str(r.condition_validation) if r.condition_validation is not None else None,
-                            "condition_rule_type": str(r.condition_rule_type) if r.condition_rule_type is not None else None,
-                            "condition_remarks": str(r.condition_remarks) if r.condition_remarks is not None else None,
-                            "action": str(r.action) if r.action is not None else None,
-                            "remark": str(r.remark) if r.remark is not None else None,
-                            "raw_data": json.dumps(raw_dict) if raw_dict else None
-                        })
-                    conn.execute(insert_record_sql, record_params)
+                for rp in all_record_params:
+                    rp["package_id"] = pkg_id
+                for i in range(0, len(all_record_params), chunk_size):
+                    conn.execute(insert_record_sql, all_record_params[i:i + chunk_size])
                 return pkg_id
 
         package_id = _retry_on_deadlock(_do_save)
@@ -1040,7 +1045,7 @@ def bulk_export_packages(
             valid_ids_clause = ",".join(str(p["id"]) for p in packages_rows)
 
             records_rows = conn.execute(text(f"""
-                SELECT * FROM loan_package_records
+                SELECT * FROM loan_package_records WITH (NOLOCK)
                 WHERE package_id IN ({valid_ids_clause})
                 ORDER BY package_id DESC, id ASC
             """)).mappings().all()
@@ -1266,7 +1271,7 @@ def get_package_details(package_id: int, user_id: int = Depends(get_current_user
 
             # Get the records
             records_rows = conn.execute(
-                text("SELECT * FROM loan_package_records WHERE package_id = :package_id"),
+                text("SELECT * FROM loan_package_records WITH (NOLOCK) WHERE package_id = :package_id"),
                 {"package_id": package_id}
             ).mappings().all()
 
@@ -1324,22 +1329,28 @@ def get_package_details(package_id: int, user_id: int = Depends(get_current_user
                         return str(v2).strip()
                 return ""
 
-            cond_valid = sum(1 for r in records if _get_val(r, "condition_validation", "Condition Validation") == "Valid")
-            cond_partial = sum(1 for r in records if _get_val(r, "condition_validation", "Condition Validation") == "Valid - partial")
-            cond_invalid = sum(1 for r in records if _get_val(r, "condition_validation", "Condition Validation") == "Invalid")
-            cond_not_auto = sum(1 for r in records if _get_val(r, "condition_validation", "Condition Validation") == "Not Automated")
-            cond_no_rule = sum(1 for r in records if _get_val(r, "condition_validation", "Condition Validation") == "N/A - no condition rule")
-            cond_not_met = sum(1 for r in records if _get_val(r, "condition_validation", "Condition Validation") == "N/A - condition not met")
-            cond_blank = sum(1 for r in records if _get_val(r, "condition_validation", "Condition Validation") == "N/A - blank value")
-            cond_info = sum(1 for r in records if _get_val(r, "condition_validation", "Condition Validation") == "N/A - informational")
+            # Single pass over records for all condition + final_result counts
+            cond_valid = cond_partial = cond_invalid = cond_not_auto = 0
+            cond_no_rule = cond_not_met = cond_blank = cond_info = 0
+            fr_valid = fr_invalid = fr_review = fr_not_validated = 0
+            for r in records:
+                cv = _get_val(r, "condition_validation", "Condition Validation")
+                if cv == "Valid":                        cond_valid += 1
+                elif cv == "Valid - partial":            cond_partial += 1
+                elif cv == "Invalid":                   cond_invalid += 1
+                elif cv == "Not Automated":             cond_not_auto += 1
+                elif cv == "N/A - no condition rule":   cond_no_rule += 1
+                elif cv == "N/A - condition not met":   cond_not_met += 1
+                elif cv == "N/A - blank value":         cond_blank += 1
+                elif cv == "N/A - informational":       cond_info += 1
+                fr = _get_val(r, "final_result", "Final Result")
+                if fr == "Valid":                fr_valid += 1
+                elif fr == "Invalid":           fr_invalid += 1
+                elif fr == "Review Required":   fr_review += 1
+                elif fr == "Not Validated":     fr_not_validated += 1
             total_rec = len(records)
             cond_known = cond_valid + cond_partial + cond_invalid + cond_not_auto + cond_no_rule + cond_not_met + cond_blank + cond_info
             cond_unclass = total_rec - cond_known
-
-            fr_valid = sum(1 for r in records if _get_val(r, "final_result", "Final Result") == "Valid")
-            fr_invalid = sum(1 for r in records if _get_val(r, "final_result", "Final Result") == "Invalid")
-            fr_review = sum(1 for r in records if _get_val(r, "final_result", "Final Result") == "Review Required")
-            fr_not_validated = sum(1 for r in records if _get_val(r, "final_result", "Final Result") == "Not Validated")
 
             summary.update({
                 "Total Fields": total_rec,

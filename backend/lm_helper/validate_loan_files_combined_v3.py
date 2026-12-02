@@ -49,9 +49,9 @@ import pandas as pd
 # This file's own version. REQUIRED_CONDITION_VERSION below says which parser
 # it needs -- the two are different things, and only this one identifies the
 # build you are running.
-__version__ = "5.24.0"
+__version__ = "5.27.0"
 
-REQUIRED_CONDITION_VERSION = "5.24.0"
+REQUIRED_CONDITION_VERSION = "5.27.0"
 
 try:
     import condition_validation as conditions
@@ -644,10 +644,8 @@ def combine_validation_result(dictionary_result, macro_result: str = "") -> str:
         failures.append(numeric_flag)
     if enum_status == "FALSE":
         failures.append(enum_remark or "Invalid enumeration")
-    # macro_result is always empty now; the parameter is kept so existing
-    # callers and tests continue to work.
-    if macro_result and macro_result != "Valid":
-        failures.append(macro_result)
+    # macro_result is always empty; the parameter is kept only so existing
+    # callers continue to work. Nothing is read from it.
 
     # Remove duplicate messages while preserving their order.
     failures = list(dict.fromkeys(failures))
@@ -754,14 +752,16 @@ def consolidate_result(row):
     if enum_status == "FALSE":
         failures.append(f"[Enum] {enum_remark}".strip())
     elif str(enum_status).startswith("TRUE"):
+        # A format variance ("yes" for "Yes") counts as Valid: the value is a
+        # recognised enum member, and surfacing it as Review Required sent
+        # users to inspect rows that held correct data. The variance is still
+        # reported in the Enum Validation and Enum Remarks columns, and
+        # --strict-enums still turns it into a failure.
         checked = True
-        if str(enum_status).startswith("TRUE - ") and enum_remark:
-            incomplete.append(f"[Enum] {enum_remark}")
 
-    if macro_result and macro_result not in ("Valid", "N/A - blank value"):
-        failures.append(f"[Business Rule] {macro_result}")
-    elif macro_result == "Valid":
-        checked = True
+    # The Macro Validation Result column is retained for database schema
+    # compatibility but is never populated: those business rules now live in
+    # the condition spec. Nothing is read from it here.
 
     condition_text = str(condition_status or "")
     if condition_text == "Invalid":

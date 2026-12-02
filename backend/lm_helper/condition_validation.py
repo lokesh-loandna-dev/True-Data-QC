@@ -32,7 +32,7 @@ from __future__ import annotations
 # results. validate_loan_files_v5.py and audit_conditions.py check it at
 # startup so a stale copy of this file cannot be used silently -- that once
 # produced two different audits from the same spec with no warning.
-__version__ = "5.24.0"
+__version__ = "5.27.0"
 
 import logging
 import re
@@ -826,6 +826,19 @@ def parse_clause(rule: Rule) -> Rule:
                            "ref_field": target.group(1).strip(),
                            "negate": negated}
             return rule
+
+    # --- the value must not be purely numeric -------------------------------
+    # "This should not be a number." A name or description may contain digits
+    # (alphanumeric is fine); what is rejected is a value made up only of
+    # digits. Without this the clause parsed as NOT_BLANK and the numeric
+    # test was silently dropped.
+    not_numeric = re.search(
+        r"(?i)(?:should|must|can)\s*(?:not|never)\s+(?:be|contain)\s+"
+        r"(?:a\s+|only\s+)?(?:number|numeric|numerical)"
+        r"|not\s+be\s+(?:a\s+)?numeric\s+value", text)
+    if not_numeric and not lower.startswith("if"):
+        rule.family = "NOT_NUMERIC"
+        return rule
 
     # --- the field must be empty -------------------------------------------
     # "This should always be \"Blank\"" means the field must carry no value.
@@ -2046,6 +2059,18 @@ def _evaluate_rule(rule: Rule, value, index: FieldIndex):
             return "Valid", f"Age {age} meets the {params['years']}-year minimum."
         return "Invalid", (f"Age {age} is below the required minimum of "
                            f"{params['years']} years (born {born:%m/%d/%Y}).")
+
+    if family == "NOT_NUMERIC":
+        if _is_blank_value(value):
+            return "N/A - blank value", ""
+        text = _display_text(value)
+        # Strip the decorations a number may legitimately carry, then test
+        # whether anything but digits remains.
+        stripped = re.sub(r"[\s,$%().\-+]", "", text)
+        if stripped and stripped.isdigit():
+            return "Invalid", (f"Value {text!r} is numeric; this field should "
+                               f"not be a number.")
+        return "Valid", ""
 
     if family == "MUST_BE_BLANK":
         if _is_blank_value(value):
