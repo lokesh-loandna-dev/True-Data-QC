@@ -193,6 +193,9 @@ const DashboardPage = () => {
 
   // Package Selection State for Bulk Download
   const [selectedPackageIds, setSelectedPackageIds] = useState(new Set());
+  const [selectedPackageMeta, setSelectedPackageMeta] = useState({});
+  const [allPackagesCount, setAllPackagesCount] = useState(null);
+  const [selectAllLoading, setSelectAllLoading] = useState(false);
   const [bulkDownloadLoading, setBulkDownloadLoading] = useState(false);
   const [bulkDownloadProgress, setBulkDownloadProgress] = useState(0);
   const [showDeleteAllModal, setShowDeleteAllModal] = useState(false);
@@ -348,6 +351,13 @@ const DashboardPage = () => {
     try {
       setLoading(true);
       await loanService.deletePackage(packageId);
+      setSelectedPackageIds(prev => {
+        if (!prev.has(packageId)) return prev;
+        const next = new Set(prev);
+        next.delete(packageId);
+        return next;
+      });
+      setAllPackagesCount(null);
       notify.success(`Package "${filename}" deleted successfully`);
       await fetchPackages();
     } catch (err) {
@@ -365,6 +375,8 @@ const DashboardPage = () => {
       await loanService.clearAllPackages();
       notify.success('All saved loan packages cleared successfully');
       setSelectedPackageIds(new Set());
+      setSelectedPackageMeta({});
+      setAllPackagesCount(null);
       setShowDeleteAllModal(false);
       await fetchPackages();
     } catch (err) {
@@ -388,6 +400,8 @@ const DashboardPage = () => {
       }
       notify.success(`${ids.length} package(s) deleted successfully`);
       setSelectedPackageIds(new Set());
+      setSelectedPackageMeta({});
+      setAllPackagesCount(null);
       setShowDeleteSelectedModal(false);
       await fetchPackages();
     } catch (err) {
@@ -551,32 +565,67 @@ const DashboardPage = () => {
     }
   }, [fromDate, toDate, searchTerm, sortConfig, columnFilters, getUtcDateBounds]);
 
-  // Selected packages from current dateFilteredPackages
-  const selectedPackages = useMemo(() => {
-    return dateFilteredPackages.filter(pkg => selectedPackageIds.has(pkg.id));
-  }, [dateFilteredPackages, selectedPackageIds]);
+  const selectedCount = selectedPackageIds.size;
 
-  // Total rows of selected packages
+  // Total rows of selected packages across all pages
   const selectedTotalRows = useMemo(() => {
-    return selectedPackages.reduce((sum, pkg) => sum + (Number(pkg.total_fields) || 0), 0);
-  }, [selectedPackages]);
-
-  // Toggle selection for visible / filtered packages
-  const handleToggleSelectFiltered = useCallback((visibleList) => {
-    if (!visibleList || visibleList.length === 0) return;
-    setSelectedPackageIds(prev => {
-      const allSelected = visibleList.every(pkg => prev.has(pkg.id));
-      const next = new Set(prev);
-      if (allSelected) {
-        visibleList.forEach(pkg => next.delete(pkg.id));
-      } else {
-        visibleList.forEach(pkg => next.add(pkg.id));
+    if (selectedPackageIds.size === 0) return 0;
+    const currentPageMap = new Map(dateFilteredPackages.map(p => [p.id, Number(p.total_fields) || 0]));
+    let total = 0;
+    selectedPackageIds.forEach(id => {
+      if (selectedPackageMeta[id] !== undefined) {
+        total += Number(selectedPackageMeta[id]) || 0;
+      } else if (currentPageMap.has(id)) {
+        total += currentPageMap.get(id);
       }
-      return next;
     });
-  }, []);
+    return total;
+  }, [selectedPackageIds, selectedPackageMeta, dateFilteredPackages]);
 
-  const handleToggleSelectRow = useCallback((pkgId) => {
+  const isFiltered = Boolean(fromDate || toDate || searchTerm || Object.keys(columnFilters || {}).length > 0);
+  const isAllPackagesSelected = useMemo(() => {
+    if (selectedPackageIds.size === 0) return false;
+    if (allPackagesCount !== null) {
+      return allPackagesCount > 0 && selectedPackageIds.size >= allPackagesCount;
+    }
+    return !isFiltered && totalCount > 0 && selectedPackageIds.size >= totalCount;
+  }, [selectedPackageIds, allPackagesCount, isFiltered, totalCount]);
+  const isSomePackagesSelected = !isAllPackagesSelected && selectedPackageIds.size > 0;
+
+  // Toggle selection for ALL authorized packages irrespective of active filters and pagination
+  const handleToggleSelectAll = useCallback(async () => {
+    if (selectAllLoading) return;
+    if (isAllPackagesSelected) {
+      setSelectedPackageIds(new Set());
+      setSelectedPackageMeta({});
+      return;
+    }
+
+    setSelectAllLoading(true);
+    try {
+      const response = await loanService.getAllPackageIds();
+      if (response.status === 'success' && Array.isArray(response.packages)) {
+        const allIds = new Set();
+        const meta = {};
+        for (const p of response.packages) {
+          allIds.add(p.id);
+          meta[p.id] = Number(p.total_fields) || 0;
+        }
+        setSelectedPackageIds(allIds);
+        setSelectedPackageMeta(meta);
+        setAllPackagesCount(response.total ?? response.packages.length);
+      } else {
+        notify.error('Failed to select all packages.');
+      }
+    } catch (err) {
+      console.error('Failed to fetch all package IDs:', err);
+      notify.error(err.message || 'Failed to select all packages.');
+    } finally {
+      setSelectAllLoading(false);
+    }
+  }, [selectAllLoading, isAllPackagesSelected]);
+
+  const handleToggleSelectRow = useCallback((pkgId, totalFields = 0) => {
     setSelectedPackageIds(prev => {
       const next = new Set(prev);
       if (next.has(pkgId)) {
@@ -586,18 +635,39 @@ const DashboardPage = () => {
       }
       return next;
     });
+    setSelectedPackageMeta(prev => {
+      if (prev[pkgId] !== undefined) return prev;
+      return { ...prev, [pkgId]: Number(totalFields) || 0 };
+    });
   }, []);
 
   // Perform bulk download via high-speed server-side streaming Excel export with inline percentage loader
   const handleBulkDownload = useCallback(async () => {
-    if (selectedPackages.length <= 1) {
+    if (selectedCount <= 1) {
       notify.warning('Please select more than one package for bulk download.');
+      return;
+    }
+
+    const EXCEL_MAX_ROWS = 1048576;
+    const EXCEL_MAX_DATA_ROWS = EXCEL_MAX_ROWS - 1; // 1 header row + 1,048,575 data rows
+    const APPROX_ROWS_PER_PACKAGE = 600;
+    const maxPackagesApprox = Math.floor(EXCEL_MAX_DATA_ROWS / APPROX_ROWS_PER_PACKAGE);
+    const approxRowsByCount = selectedCount * APPROX_ROWS_PER_PACKAGE;
+    const effectiveRows = Math.max(selectedTotalRows, approxRowsByCount);
+
+    if (effectiveRows > EXCEL_MAX_DATA_ROWS) {
+      const rowDetails = selectedTotalRows > 0
+        ? `${selectedTotalRows.toLocaleString()} actual rows (approx. ${approxRowsByCount.toLocaleString()} rows at ~${APPROX_ROWS_PER_PACKAGE}/package)`
+        : `approx. ${approxRowsByCount.toLocaleString()} rows (~${APPROX_ROWS_PER_PACKAGE}/package)`;
+      notify.warning(
+        `Bulk download stopped: ${selectedCount.toLocaleString()} selected packages have ${rowDetails}, exceeding Excel's ${EXCEL_MAX_ROWS.toLocaleString()}-row limit. Please select ~${maxPackagesApprox.toLocaleString()} packages or fewer per download.`
+      );
       return;
     }
 
     setBulkDownloadLoading(true);
     setBulkDownloadProgress(5);
-    const toastId = notify.loading?.(`Generating Excel for ${selectedPackages.length} packages (${selectedTotalRows.toLocaleString()} rows)...`);
+    const toastId = notify.loading?.(`Generating Excel for ${selectedCount} packages (${selectedTotalRows.toLocaleString()} rows)...`);
 
     let currentPercent = 5;
     const progressTimer = setInterval(() => {
@@ -614,7 +684,7 @@ const DashboardPage = () => {
     }, 120);
 
     try {
-      const packageIds = selectedPackages.map(p => p.id);
+      const packageIds = Array.from(selectedPackageIds);
       const blob = await loanService.exportBulkPackagesExcel(packageIds, (downloadPercent) => {
         clearInterval(progressTimer);
         const streamedPercent = Math.min(98, 88 + Math.round((downloadPercent / 100) * 10));
@@ -625,7 +695,7 @@ const DashboardPage = () => {
       setBulkDownloadProgress(100);
 
       const dateStr = new Date().toISOString().split('T')[0];
-      const filename = `Bulk_Audit_Export_${selectedPackages.length}_Packages_${dateStr}.xlsx`;
+      const filename = `Bulk_Audit_Export_${selectedCount}_Packages_${dateStr}.xlsx`;
 
       const downloadUrl = window.URL.createObjectURL(blob);
       const link = document.createElement('a');
@@ -636,7 +706,7 @@ const DashboardPage = () => {
       document.body.removeChild(link);
       window.URL.revokeObjectURL(downloadUrl);
 
-      notify.success(`Exported ${selectedTotalRows.toLocaleString()} records across ${selectedPackages.length} packages successfully!`);
+      notify.success(`Exported ${selectedTotalRows.toLocaleString()} records across ${selectedCount} packages successfully!`);
     } catch (err) {
       clearInterval(progressTimer);
       console.error('Failed to perform bulk download:', err);
@@ -649,11 +719,11 @@ const DashboardPage = () => {
       setBulkDownloadLoading(false);
       setBulkDownloadProgress(0);
     }
-  }, [selectedPackages, selectedTotalRows]);
+  }, [selectedPackageIds, selectedCount, selectedTotalRows]);
 
   // Bulk download action rendered next to Search All Columns input
   const bulkDownloadAction = useMemo(() => {
-    if (selectedPackages.length <= 1) return null;
+    if (selectedCount <= 1) return null;
 
     return (
       <div className="relative inline-flex items-center h-9 bg-[var(--bg-elevated)] border border-[var(--border)] hover:border-[var(--border-strong)] rounded-lg shadow-2xs transition-all duration-200 animate-in fade-in zoom-in-95 pl-1.5 pr-1 gap-1.5 select-none shrink-0 overflow-hidden">
@@ -671,7 +741,7 @@ const DashboardPage = () => {
           onClick={handleBulkDownload}
           disabled={bulkDownloadLoading}
           className="inline-flex items-center gap-2 px-2 h-7 rounded-md text-xs font-semibold text-[var(--text-primary)] hover:text-[var(--success)] hover:bg-[var(--success-bg)] disabled:opacity-85 disabled:pointer-events-none transition-all cursor-pointer whitespace-nowrap group"
-          title={`Download combined Result Sheet for ${selectedPackages.length} packages (${selectedTotalRows.toLocaleString()} total rows)`}
+          title={`Download combined Result Sheet for ${selectedCount} packages (${selectedTotalRows.toLocaleString()} total rows)`}
         >
           {bulkDownloadLoading ? (
             <svg className="animate-spin w-3.5 h-3.5 text-[var(--success)] shrink-0" fill="none" viewBox="0 0 24 24">
@@ -687,7 +757,7 @@ const DashboardPage = () => {
 
           {/* Inline Data / Percent Badge */}
           <span className="inline-flex items-center px-1.5 py-0.5 rounded bg-[var(--success-bg)] text-[var(--success)] border border-[var(--success)]/40 font-mono text-[11px] font-bold tracking-tight">
-            {bulkDownloadLoading ? `${bulkDownloadProgress}%` : `${selectedPackages.length} pkgs · ${selectedTotalRows.toLocaleString()} rows`}
+            {bulkDownloadLoading ? `${bulkDownloadProgress}%` : `${selectedCount} pkgs · ${selectedTotalRows.toLocaleString()} rows`}
           </span>
         </button>
 
@@ -697,7 +767,7 @@ const DashboardPage = () => {
             <div className="h-4 w-px bg-[var(--border)]"></div>
 
             {/* Delete Selected Button */}
-            <Tooltip text={`Delete ${selectedPackages.length} selected package(s)`} position="top">
+            <Tooltip text={`Delete ${selectedCount} selected package(s)`} position="top">
               <button
                 type="button"
                 onClick={() => setShowDeleteSelectedModal(true)}
@@ -728,7 +798,10 @@ const DashboardPage = () => {
         <Tooltip text="Clear selection" position="top">
           <button
             type="button"
-            onClick={() => setSelectedPackageIds(new Set())}
+            onClick={() => {
+              setSelectedPackageIds(new Set());
+              setSelectedPackageMeta({});
+            }}
             disabled={bulkDownloadLoading}
             className="p-1 text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-muted)] rounded transition-colors cursor-pointer disabled:opacity-40 disabled:pointer-events-none"
             aria-label="Clear package selection"
@@ -740,28 +813,25 @@ const DashboardPage = () => {
         </Tooltip>
       </div>
     );
-  }, [selectedPackages, selectedTotalRows, bulkDownloadLoading, bulkDownloadProgress, handleBulkDownload, bulkDeleteLoading, isAnyAdmin]);
+  }, [selectedCount, selectedTotalRows, bulkDownloadLoading, bulkDownloadProgress, handleBulkDownload, bulkDeleteLoading, isAnyAdmin]);
 
   // Main Dashboard Saved Packages Table Columns
   const packageColumns = useMemo(() => {
     const cols = [
       {
-        header: ({ filteredData } = {}) => {
-          const visibleList = filteredData !== undefined ? filteredData : dateFilteredPackages;
-          const isAllSelected = visibleList.length > 0 && visibleList.every(pkg => selectedPackageIds.has(pkg.id));
-          const isSomeSelected = !isAllSelected && visibleList.some(pkg => selectedPackageIds.has(pkg.id));
-
+        header: () => {
           return (
             <div className="flex items-center gap-2">
               <input
                 type="checkbox"
                 ref={(el) => {
-                  if (el) el.indeterminate = isSomeSelected;
+                  if (el) el.indeterminate = isSomePackagesSelected;
                 }}
-                checked={isAllSelected}
-                onChange={() => handleToggleSelectFiltered(visibleList)}
-                className="w-4 h-4 rounded border-[var(--border-strong)] text-[var(--primary)] focus:ring-[var(--focus-ring)]/30 cursor-pointer accent-[var(--primary)]"
-                title={isAllSelected ? "Deselect all visible packages" : "Select all visible packages"}
+                checked={isAllPackagesSelected}
+                disabled={selectAllLoading}
+                onChange={handleToggleSelectAll}
+                className="w-4 h-4 rounded border-[var(--border-strong)] text-[var(--primary)] focus:ring-[var(--focus-ring)]/30 cursor-pointer accent-[var(--primary)] disabled:opacity-50"
+                title={isAllPackagesSelected ? "Deselect all packages" : "Select all packages (across all pages & filters)"}
               />
               <span className="font-semibold text-white select-none">S.No.</span>
             </div>
@@ -776,7 +846,7 @@ const DashboardPage = () => {
             <input
               type="checkbox"
               checked={selectedPackageIds.has(pkg.id)}
-              onChange={() => handleToggleSelectRow(pkg.id)}
+              onChange={() => handleToggleSelectRow(pkg.id, pkg.total_fields)}
               onClick={(e) => e.stopPropagation()}
               className="w-4 h-4 rounded border-[var(--border-strong)] text-[var(--primary)] focus:ring-[var(--focus-ring)]/30 cursor-pointer accent-[var(--primary)]"
               title={`Select ${pkg.filename} (${pkg.total_fields || 0} rows)`}
@@ -1141,8 +1211,10 @@ const DashboardPage = () => {
     handleExportRowPackage,
     handleDeletePackage,
     selectedPackageIds,
-    dateFilteredPackages,
-    handleToggleSelectFiltered,
+    isAllPackagesSelected,
+    isSomePackagesSelected,
+    selectAllLoading,
+    handleToggleSelectAll,
     handleToggleSelectRow
   ]);
 

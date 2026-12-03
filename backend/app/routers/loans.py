@@ -1366,6 +1366,65 @@ def get_saved_packages(
         raise HTTPException(status_code=500, detail=str(e))
 
 
+@router.get("/all-ids")
+def get_all_package_ids(
+    user_id: int = Depends(get_current_user_id),
+):
+    """Return all authorized package IDs and their row counts, irrespective of filters or pagination."""
+    if not engine:
+        raise HTTPException(status_code=500, detail="Database connection not initialized")
+
+    try:
+        with engine.connect() as conn:
+            user_row = conn.execute(
+                text("SELECT role FROM users WHERE id = :id"), {"id": user_id}
+            ).fetchone()
+            if not user_row:
+                raise HTTPException(status_code=404, detail="User not found")
+            role = user_row[0]
+
+            role_clauses: List[str] = []
+            params: Dict[str, Any] = {}
+            if is_super_admin(role):
+                pass
+            elif is_admin_pre_underwriter(role):
+                role_clauses.append(
+                    "(lp.user_id = :user_id OR LOWER(LTRIM(RTRIM(u.role))) IN ('pre underwriter', 'pre underwrite'))"
+                )
+                params["user_id"] = user_id
+            elif is_admin_junior_underwriter(role):
+                role_clauses.append(
+                    "(lp.user_id = :user_id OR LOWER(LTRIM(RTRIM(u.role))) IN ('junior underwriter', 'junior underwrite'))"
+                )
+                params["user_id"] = user_id
+            else:
+                role_clauses.append("lp.user_id = :user_id")
+                params["user_id"] = user_id
+
+            where_sql = (" WHERE " + " AND ".join(role_clauses)) if role_clauses else ""
+            rows = conn.execute(
+                text(f"""
+                    SELECT lp.id, lp.total_fields
+                    FROM loan_packages lp WITH (NOLOCK)
+                    LEFT JOIN users u ON lp.user_id = u.id
+                    {where_sql}
+                    ORDER BY lp.id DESC
+                """),
+                params,
+            ).fetchall()
+
+        packages = [{"id": r[0], "total_fields": int(r[1] or 0)} for r in rows]
+        return {
+            "status": "success",
+            "packages": packages,
+            "total": len(packages),
+        }
+    except HTTPException:
+        raise
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
+
 @router.get("/export-packages")
 def export_saved_packages_excel(
     user_id: int = Depends(get_current_user_id),
@@ -1519,6 +1578,22 @@ def bulk_export_packages(
 
             packages_dict = {p["id"]: dict(p) for p in packages_rows}
             valid_ids_clause = ",".join(str(p["id"]) for p in packages_rows)
+
+            excel_max_data_rows = 1_048_575  # 1,048,576 total rows including 1 header row
+            total_record_count = conn.execute(text(f"""
+                SELECT COUNT(*) FROM loan_package_records WITH (NOLOCK)
+                WHERE package_id IN ({valid_ids_clause})
+            """)).scalar() or 0
+
+            if total_record_count > excel_max_data_rows:
+                raise HTTPException(
+                    status_code=400,
+                    detail=(
+                        f"Selected packages contain {total_record_count:,} rows, which exceeds "
+                        f"Excel's maximum limit of 1,048,576 rows per sheet. "
+                        f"Please select fewer packages (approx. 1,747 packages max at ~600 rows each)."
+                    )
+                )
 
             records_rows = conn.execute(text(f"""
                 SELECT * FROM loan_package_records WITH (NOLOCK)
