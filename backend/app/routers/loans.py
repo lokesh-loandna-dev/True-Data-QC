@@ -46,7 +46,7 @@ _has_ingestion_mode_column = None
 
 def _check_has_ingestion_mode_col(conn) -> bool:
     global _has_ingestion_mode_column
-    if not _has_ingestion_mode_column:
+    if _has_ingestion_mode_column is None:
         try:
             res = conn.execute(text("SELECT COL_LENGTH('loan_packages', 'ingestion_mode')")).scalar()
             _has_ingestion_mode_column = bool(res is not None)
@@ -970,8 +970,10 @@ def _build_column_filter_clauses(
     col_map: dict,
     params: dict,
     has_mode_col: bool,
-) -> List[str]:
+    pkg_only_keys: Optional[set] = None,
+) -> tuple[List[str], List[str]]:
     clauses: List[str] = []
+    pkg_clauses: List[str] = []
     for idx, (col_key, fval) in enumerate(parsed_filters.items()):
         if col_key == "ingestion_mode" and not has_mode_col:
             continue
@@ -979,10 +981,9 @@ def _build_column_filter_clauses(
         if not expr or fval is None:
             continue
         prefix = f"cf_{idx}"
+        built = None
         if isinstance(fval, dict) and fval.get("type") == "number":
-            c = _build_numeric_clause(expr, fval, prefix, params)
-            if c:
-                clauses.append(c)
+            built = _build_numeric_clause(expr, fval, prefix, params)
         elif isinstance(fval, list) and len(fval) > 0:
             clean_vals = [str(v).strip() for v in fval if v is not None and str(v).strip() != ""]
             if clean_vals:
@@ -991,12 +992,16 @@ def _build_column_filter_clauses(
                     pname = f"{prefix}_{vi}"
                     params[pname] = v
                     placeholders.append(f":{pname}")
-                clauses.append(f"LTRIM(RTRIM(CAST({expr} AS NVARCHAR(500)))) IN ({', '.join(placeholders)})")
+                built = f"LTRIM(RTRIM(CAST({expr} AS NVARCHAR(500)))) IN ({', '.join(placeholders)})"
         elif isinstance(fval, str) and fval.strip():
             pname = f"{prefix}_s"
             params[pname] = f"%{fval.strip()}%"
-            clauses.append(f"CAST({expr} AS NVARCHAR(500)) LIKE :{pname}")
-    return clauses
+            built = f"CAST({expr} AS NVARCHAR(500)) LIKE :{pname}"
+        if built:
+            clauses.append(built)
+            if pkg_only_keys and col_key in pkg_only_keys:
+                pkg_clauses.append(built)
+    return clauses, pkg_clauses
 
 
 def _apply_agg_defaults(pkg: dict, agg: Optional[dict]) -> None:
@@ -1022,6 +1027,251 @@ def _apply_agg_defaults(pkg: dict, agg: Optional[dict]) -> None:
         pkg.setdefault("action_out_of_scope", 0)
         pkg.setdefault("action_others", 0)
         pkg.setdefault("yet_to_take_action", 0)
+
+
+def _query_saved_packages(
+    conn,
+    user_id: int,
+    role: str,
+    has_mode_col: bool,
+    page: Optional[int] = None,
+    limit: Optional[int] = None,
+    search: Optional[str] = None,
+    from_date: Optional[str] = None,
+    to_date: Optional[str] = None,
+    sort_by: Optional[str] = None,
+    sort_dir: Optional[str] = None,
+    filters: Optional[str] = None,
+):
+    # Base role / date / search WHERE clauses (only touch loan_packages + users)
+    base_clauses: List[str] = []
+    params: Dict[str, Any] = {}
+
+    if is_super_admin(role):
+        pass
+    elif is_admin_pre_underwriter(role):
+        base_clauses.append("(lp.user_id = :user_id OR LOWER(LTRIM(RTRIM(u.role))) IN ('pre underwriter', 'pre underwrite'))")
+        params["user_id"] = user_id
+    elif is_admin_junior_underwriter(role):
+        base_clauses.append("(lp.user_id = :user_id OR LOWER(LTRIM(RTRIM(u.role))) IN ('junior underwriter', 'junior underwrite'))")
+        params["user_id"] = user_id
+    else:
+        base_clauses.append("lp.user_id = :user_id")
+        params["user_id"] = user_id
+
+    from_dt = _parse_utc_param(from_date)
+    if from_dt is not None:
+        base_clauses.append("lp.uploaded_at >= :from_dt")
+        params["from_dt"] = from_dt
+
+    to_dt = _parse_utc_param(to_date)
+    if to_dt is not None:
+        base_clauses.append("lp.uploaded_at <= :to_dt")
+        params["to_dt"] = to_dt
+
+    if search and search.strip():
+        params["search"] = f"%{search.strip()}%"
+        search_fields = [
+            "lp.filename LIKE :search",
+            "lp.loan_id LIKE :search",
+            "u.username LIKE :search",
+            "u.email LIKE :search",
+        ]
+        if has_mode_col:
+            search_fields.append("lp.ingestion_mode LIKE :search")
+        base_clauses.append("(" + " OR ".join(search_fields) + ")")
+
+    parsed_filters: Dict[str, Any] = {}
+    if filters:
+        try:
+            raw_f = json.loads(filters)
+            if isinstance(raw_f, dict):
+                parsed_filters = raw_f
+        except Exception:
+            parsed_filters = {}
+
+    needs_agg_for_query = any(k in _AGG_FILTER_COLS for k in parsed_filters.keys()) or (
+        sort_by in _AGG_FILTER_COLS
+    )
+
+    sort_direction = "ASC" if (sort_dir or "").lower() == "asc" else "DESC"
+    if needs_agg_for_query:
+        all_col_map = {**_PKG_FILTER_COLS, **_AGG_FILTER_COLS, **_AGG_FINAL_COLS}
+    else:
+        all_col_map = _PKG_FILTER_COLS
+
+    pkg_only_keys = set(_PKG_FILTER_COLS.keys()) - set(_AGG_FINAL_COLS.keys())
+    filter_clauses, pkg_only_filter_clauses = _build_column_filter_clauses(
+        parsed_filters, all_col_map, params, has_mode_col, pkg_only_keys=pkg_only_keys
+    )
+    all_clauses = base_clauses + filter_clauses
+    where_sql = (" WHERE " + " AND ".join(all_clauses)) if all_clauses else ""
+    pkg_only_where_sql = (
+        " WHERE " + " AND ".join(base_clauses + pkg_only_filter_clauses)
+        if (base_clauses or pkg_only_filter_clauses)
+        else ""
+    )
+
+    order_expr = all_col_map.get(sort_by) if sort_by else None
+    if sort_by == "uploaded_at" or not order_expr:
+        order_sql = f"ORDER BY lp.uploaded_at {sort_direction if order_expr else 'DESC'}, lp.id DESC"
+    else:
+        order_sql = f"ORDER BY {order_expr} {sort_direction}, lp.uploaded_at DESC"
+
+    is_paginated = page is not None and limit is not None and limit > 0
+    safe_page = max(1, page) if page is not None else 1
+    safe_limit = min(max(1, limit), 500) if limit is not None else 50
+
+    if is_paginated and not needs_agg_for_query:
+        # Fast path: single query with COUNT(*) OVER() + OFFSET/FETCH, then aggregate records ONLY for the page's IDs.
+        offset = (safe_page - 1) * safe_limit
+        page_params = {**params, "offset": offset, "limit": safe_limit}
+        rows = conn.execute(
+            text(f"""
+                SELECT
+                    lp.*,
+                    u.username AS uploaded_by,
+                    u.email AS uploaded_email,
+                    u.role AS uploader_role,
+                    COUNT(*) OVER() AS _total_count
+                FROM loan_packages lp
+                LEFT JOIN users u ON lp.user_id = u.id
+                {where_sql}
+                {order_sql}
+                OFFSET :offset ROWS FETCH NEXT :limit ROWS ONLY
+            """),
+            page_params,
+        ).mappings().all()
+
+        if rows:
+            total = int(rows[0]["_total_count"] or 0)
+        elif offset > 0:
+            total = conn.execute(
+                text(f"SELECT COUNT(*) FROM loan_packages lp LEFT JOIN users u ON lp.user_id = u.id {where_sql}"),
+                params,
+            ).scalar() or 0
+        else:
+            total = 0
+
+        packages = []
+        for row in rows:
+            p = dict(row)
+            p.pop("_total_count", None)
+            if p.get("uploaded_at"):
+                p["uploaded_at"] = _format_utc_iso(p["uploaded_at"])
+            packages.append(p)
+
+        if packages:
+            page_id_list = ",".join(str(int(p["id"])) for p in packages)
+            agg_rows = conn.execute(
+                text(f"{_AGG_RECORD_SELECT} WHERE package_id IN ({page_id_list}) GROUP BY package_id")
+            ).mappings().all()
+            agg_map = {r["package_id"]: dict(r) for r in agg_rows}
+            for p in packages:
+                _apply_agg_defaults(p, agg_map.get(p["id"]))
+    else:
+        # Single-pass aggregation path (used for unpaginated export or when sorting/filtering by record-level counts)
+        agg_subquery = f"""
+            {_AGG_RECORD_SELECT}
+            WHERE package_id IN (
+                SELECT lp.id
+                FROM loan_packages lp
+                LEFT JOIN users u ON lp.user_id = u.id
+                {pkg_only_where_sql}
+            )
+            GROUP BY package_id
+        """
+        select_cols = """
+            lp.*,
+            u.username AS uploaded_by,
+            u.email AS uploaded_email,
+            u.role AS uploader_role,
+            COALESCE(agg.fr_valid, lp.final_valid) AS final_valid,
+            COALESCE(agg.fr_invalid, lp.final_invalid) AS final_invalid,
+            COALESCE(agg.fr_review_required, 0) AS review_required,
+            COALESCE(agg.action_corrected, 0) AS action_corrected,
+            COALESCE(agg.action_incorrect_status, 0) AS action_incorrect_status,
+            COALESCE(agg.action_not_applicable, 0) AS action_not_applicable,
+            COALESCE(agg.action_need_review, 0) AS action_need_review,
+            COALESCE(agg.action_review_completed, 0) AS action_review_completed,
+            COALESCE(agg.action_out_of_scope, 0) AS action_out_of_scope,
+            COALESCE(agg.action_others, 0) AS action_others,
+            COALESCE(agg.yet_to_take_action, 0) AS yet_to_take_action
+        """
+        from_join = f"""
+            FROM loan_packages lp
+            LEFT JOIN users u ON lp.user_id = u.id
+            LEFT JOIN ({agg_subquery}) agg ON lp.id = agg.package_id
+        """
+
+        if is_paginated:
+            offset = (safe_page - 1) * safe_limit
+            page_params = {**params, "offset": offset, "limit": safe_limit}
+            rows = conn.execute(
+                text(f"""
+                    SELECT {select_cols}, COUNT(*) OVER() AS _total_count
+                    {from_join}
+                    {where_sql}
+                    {order_sql}
+                    OFFSET :offset ROWS FETCH NEXT :limit ROWS ONLY
+                """),
+                page_params,
+            ).mappings().all()
+
+            if rows:
+                total = int(rows[0]["_total_count"] or 0)
+            elif offset > 0:
+                total = conn.execute(
+                    text(f"SELECT COUNT(*) {from_join} {where_sql}"),
+                    params,
+                ).scalar() or 0
+            else:
+                total = 0
+        else:
+            rows = conn.execute(
+                text(f"SELECT {select_cols} {from_join} {where_sql} {order_sql}"),
+                params,
+            ).mappings().all()
+            total = len(rows)
+
+        packages = []
+        for row in rows:
+            p = dict(row)
+            p.pop("_total_count", None)
+            if p.get("uploaded_at"):
+                p["uploaded_at"] = _format_utc_iso(p["uploaded_at"])
+            packages.append(p)
+
+    if not has_mode_col and packages:
+        pkg_ids = [p["id"] for p in packages if not p.get("ingestion_mode")]
+        if pkg_ids:
+            id_list = ",".join(str(int(pid)) for pid in pkg_ids)
+            sample_rows = conn.execute(
+                text(f"""
+                    SELECT package_id, raw_data
+                    FROM loan_package_records WITH (NOLOCK)
+                    WHERE id IN (
+                        SELECT MIN(id)
+                        FROM loan_package_records WITH (NOLOCK)
+                        WHERE package_id IN ({id_list})
+                        GROUP BY package_id
+                    )
+                """)
+            ).fetchall()
+            mode_map = {}
+            for r_pkg_id, r_raw in sample_rows:
+                if r_raw:
+                    try:
+                        rd = json.loads(r_raw)
+                        if isinstance(rd, dict) and rd.get("ingestion_mode"):
+                            mode_map[r_pkg_id] = rd.get("ingestion_mode")
+                    except Exception:
+                        pass
+            for p in packages:
+                if not p.get("ingestion_mode") and p["id"] in mode_map:
+                    p["ingestion_mode"] = mode_map[p["id"]]
+
+    return packages, total, is_paginated, safe_page, safe_limit, base_clauses
 
 
 @router.get("/")
@@ -1050,212 +1300,20 @@ def get_saved_packages(
             role = user_row[0]
             has_mode_col = _check_has_ingestion_mode_col(conn)
 
-            # Base role / date / search WHERE clauses (only touch loan_packages + users)
-            base_clauses: List[str] = []
-            params: Dict[str, Any] = {}
-
-            if is_super_admin(role):
-                pass
-            elif is_admin_pre_underwriter(role):
-                base_clauses.append("(lp.user_id = :user_id OR LOWER(LTRIM(RTRIM(u.role))) IN ('pre underwriter', 'pre underwrite'))")
-                params["user_id"] = user_id
-            elif is_admin_junior_underwriter(role):
-                base_clauses.append("(lp.user_id = :user_id OR LOWER(LTRIM(RTRIM(u.role))) IN ('junior underwriter', 'junior underwrite'))")
-                params["user_id"] = user_id
-            else:
-                base_clauses.append("lp.user_id = :user_id")
-                params["user_id"] = user_id
-
-            from_dt = _parse_utc_param(from_date)
-            if from_dt is not None:
-                base_clauses.append("lp.uploaded_at >= :from_dt")
-                params["from_dt"] = from_dt
-
-            to_dt = _parse_utc_param(to_date)
-            if to_dt is not None:
-                base_clauses.append("lp.uploaded_at <= :to_dt")
-                params["to_dt"] = to_dt
-
-            if search and search.strip():
-                params["search"] = f"%{search.strip()}%"
-                search_fields = [
-                    "lp.filename LIKE :search",
-                    "lp.loan_id LIKE :search",
-                    "u.username LIKE :search",
-                    "u.email LIKE :search",
-                ]
-                if has_mode_col:
-                    search_fields.append("lp.ingestion_mode LIKE :search")
-                base_clauses.append("(" + " OR ".join(search_fields) + ")")
-
-            parsed_filters: Dict[str, Any] = {}
-            if filters:
-                try:
-                    raw_f = json.loads(filters)
-                    if isinstance(raw_f, dict):
-                        parsed_filters = raw_f
-                except Exception:
-                    parsed_filters = {}
-
-            needs_agg_for_query = any(k in _AGG_FILTER_COLS for k in parsed_filters.keys()) or (
-                sort_by in _AGG_FILTER_COLS
+            packages, total, is_paginated, safe_page, safe_limit, base_clauses = _query_saved_packages(
+                conn=conn,
+                user_id=user_id,
+                role=role,
+                has_mode_col=has_mode_col,
+                page=page,
+                limit=limit,
+                search=search,
+                from_date=from_date,
+                to_date=to_date,
+                sort_by=sort_by,
+                sort_dir=sort_dir,
+                filters=filters,
             )
-
-            sort_direction = "ASC" if (sort_dir or "").lower() == "asc" else "DESC"
-            if needs_agg_for_query:
-                all_col_map = {**_PKG_FILTER_COLS, **_AGG_FILTER_COLS, **_AGG_FINAL_COLS}
-            else:
-                all_col_map = _PKG_FILTER_COLS
-
-            filter_clauses = _build_column_filter_clauses(parsed_filters, all_col_map, params, has_mode_col)
-            all_clauses = base_clauses + filter_clauses
-            where_sql = (" WHERE " + " AND ".join(all_clauses)) if all_clauses else ""
-            base_where_sql = (" WHERE " + " AND ".join(base_clauses)) if base_clauses else ""
-
-            order_expr = all_col_map.get(sort_by) if sort_by else None
-            if sort_by == "uploaded_at" or not order_expr:
-                order_sql = f"ORDER BY lp.uploaded_at {sort_direction if order_expr else 'DESC'}, lp.id DESC"
-            else:
-                order_sql = f"ORDER BY {order_expr} {sort_direction}, lp.uploaded_at DESC"
-
-            is_paginated = page is not None and limit is not None and limit > 0
-            safe_page = max(1, page) if page is not None else 1
-            safe_limit = min(max(1, limit), 500) if limit is not None else 50
-
-            if is_paginated and not needs_agg_for_query:
-                # Fast path: count & paginate loan_packages only, then aggregate records ONLY for the page's IDs.
-                total = conn.execute(
-                    text(f"SELECT COUNT(*) FROM loan_packages lp LEFT JOIN users u ON lp.user_id = u.id {where_sql}"),
-                    params,
-                ).scalar() or 0
-
-                offset = (safe_page - 1) * safe_limit
-                page_params = {**params, "offset": offset, "limit": safe_limit}
-                rows = conn.execute(
-                    text(f"""
-                        SELECT
-                            lp.*,
-                            u.username AS uploaded_by,
-                            u.email AS uploaded_email,
-                            u.role AS uploader_role
-                        FROM loan_packages lp
-                        LEFT JOIN users u ON lp.user_id = u.id
-                        {where_sql}
-                        {order_sql}
-                        OFFSET :offset ROWS FETCH NEXT :limit ROWS ONLY
-                    """),
-                    page_params,
-                ).mappings().all()
-
-                packages = []
-                for row in rows:
-                    p = dict(row)
-                    if p.get("uploaded_at"):
-                        p["uploaded_at"] = _format_utc_iso(p["uploaded_at"])
-                    packages.append(p)
-
-                if packages:
-                    page_id_list = ",".join(str(int(p["id"])) for p in packages)
-                    agg_rows = conn.execute(
-                        text(f"{_AGG_RECORD_SELECT} WHERE package_id IN ({page_id_list}) GROUP BY package_id")
-                    ).mappings().all()
-                    agg_map = {r["package_id"]: dict(r) for r in agg_rows}
-                    for p in packages:
-                        _apply_agg_defaults(p, agg_map.get(p["id"]))
-            else:
-                # Single-pass aggregation path (used for unpaginated export or when sorting/filtering by record-level counts)
-                agg_subquery = f"""
-                    {_AGG_RECORD_SELECT}
-                    WHERE package_id IN (
-                        SELECT lp.id
-                        FROM loan_packages lp
-                        LEFT JOIN users u ON lp.user_id = u.id
-                        {base_where_sql}
-                    )
-                    GROUP BY package_id
-                """
-                select_cols = """
-                    lp.*,
-                    u.username AS uploaded_by,
-                    u.email AS uploaded_email,
-                    u.role AS uploader_role,
-                    COALESCE(agg.fr_valid, lp.final_valid) AS final_valid,
-                    COALESCE(agg.fr_invalid, lp.final_invalid) AS final_invalid,
-                    COALESCE(agg.fr_review_required, 0) AS review_required,
-                    COALESCE(agg.action_corrected, 0) AS action_corrected,
-                    COALESCE(agg.action_incorrect_status, 0) AS action_incorrect_status,
-                    COALESCE(agg.action_not_applicable, 0) AS action_not_applicable,
-                    COALESCE(agg.action_need_review, 0) AS action_need_review,
-                    COALESCE(agg.action_review_completed, 0) AS action_review_completed,
-                    COALESCE(agg.action_out_of_scope, 0) AS action_out_of_scope,
-                    COALESCE(agg.action_others, 0) AS action_others,
-                    COALESCE(agg.yet_to_take_action, 0) AS yet_to_take_action
-                """
-                from_join = f"""
-                    FROM loan_packages lp
-                    LEFT JOIN users u ON lp.user_id = u.id
-                    LEFT JOIN ({agg_subquery}) agg ON lp.id = agg.package_id
-                """
-
-                if is_paginated:
-                    total = conn.execute(
-                        text(f"SELECT COUNT(*) {from_join} {where_sql}"),
-                        params,
-                    ).scalar() or 0
-                    offset = (safe_page - 1) * safe_limit
-                    page_params = {**params, "offset": offset, "limit": safe_limit}
-                    rows = conn.execute(
-                        text(f"""
-                            SELECT {select_cols}
-                            {from_join}
-                            {where_sql}
-                            {order_sql}
-                            OFFSET :offset ROWS FETCH NEXT :limit ROWS ONLY
-                        """),
-                        page_params,
-                    ).mappings().all()
-                else:
-                    rows = conn.execute(
-                        text(f"SELECT {select_cols} {from_join} {where_sql} {order_sql}"),
-                        params,
-                    ).mappings().all()
-                    total = len(rows)
-
-                packages = []
-                for row in rows:
-                    p = dict(row)
-                    if p.get("uploaded_at"):
-                        p["uploaded_at"] = _format_utc_iso(p["uploaded_at"])
-                    packages.append(p)
-
-            if not has_mode_col and packages:
-                pkg_ids = [p["id"] for p in packages if not p.get("ingestion_mode")]
-                if pkg_ids:
-                    id_list = ",".join(str(int(pid)) for pid in pkg_ids)
-                    sample_rows = conn.execute(
-                        text(f"""
-                            SELECT package_id, raw_data
-                            FROM loan_package_records WITH (NOLOCK)
-                            WHERE id IN (
-                                SELECT MIN(id)
-                                FROM loan_package_records WITH (NOLOCK)
-                                WHERE package_id IN ({id_list})
-                                GROUP BY package_id
-                            )
-                        """)
-                    ).fetchall()
-                    mode_map = {}
-                    for r_pkg_id, r_raw in sample_rows:
-                        if r_raw:
-                            try:
-                                rd = json.loads(r_raw)
-                                if isinstance(rd, dict) and rd.get("ingestion_mode"):
-                                    mode_map[r_pkg_id] = rd.get("ingestion_mode")
-                            except Exception:
-                                pass
-                    for p in packages:
-                        if not p.get("ingestion_mode") and p["id"] in mode_map:
-                            p["ingestion_mode"] = mode_map[p["id"]]
 
             resp: Dict[str, Any] = {
                 "status": "success",
@@ -1302,8 +1360,107 @@ def get_saved_packages(
                 resp["filter_options"] = filter_opts
 
         return resp
+    except HTTPException:
+        raise
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
+
+
+@router.get("/export-packages")
+def export_saved_packages_excel(
+    user_id: int = Depends(get_current_user_id),
+    search: Optional[str] = None,
+    from_date: Optional[str] = None,
+    to_date: Optional[str] = None,
+    sort_by: Optional[str] = None,
+    sort_dir: Optional[str] = None,
+    filters: Optional[str] = None,
+):
+    if not engine:
+        raise HTTPException(status_code=500, detail="Database connection not initialized")
+
+    try:
+        with engine.connect() as conn:
+            user_row = conn.execute(
+                text("SELECT role FROM users WHERE id = :id"), {"id": user_id}
+            ).fetchone()
+            if not user_row:
+                raise HTTPException(status_code=404, detail="User not found")
+            role = user_row[0]
+            has_mode_col = _check_has_ingestion_mode_col(conn)
+
+            packages, _, _, _, _, _ = _query_saved_packages(
+                conn=conn,
+                user_id=user_id,
+                role=role,
+                has_mode_col=has_mode_col,
+                page=None,
+                limit=None,
+                search=search,
+                from_date=from_date,
+                to_date=to_date,
+                sort_by=sort_by,
+                sort_dir=sort_dir,
+                filters=filters,
+            )
+
+        if not packages:
+            raise HTTPException(status_code=404, detail="No package data to export for the selected filter")
+
+        wb = openpyxl.Workbook(write_only=True)
+        ws = wb.create_sheet(title="Loan Packages")
+
+        headers = [
+            "S.No", "File Name", "Loan ID", "Uploaded By", "Ingestion Mode", "Date Uploaded",
+            "Total Fields", "Final Valid", "Final Invalid", "Review Required", "Yet to Take Action",
+            "Corrected", "Incorrect Status", "Not Applicable", "Need Review", "Review Completed",
+            "Out of Scope", "Others",
+        ]
+        ws.append(headers)
+
+        for idx, pkg in enumerate(packages, 1):
+            ws.append([
+                idx,
+                pkg.get("filename") or "",
+                pkg.get("loan_id") or "",
+                pkg.get("uploaded_by") or "System",
+                pkg.get("ingestion_mode") or "",
+                pkg.get("uploaded_at") or "",
+                pkg.get("total_fields") or 0,
+                pkg.get("final_valid") or 0,
+                pkg.get("final_invalid") or 0,
+                pkg.get("review_required") or 0,
+                pkg.get("yet_to_take_action") or 0,
+                pkg.get("action_corrected") or 0,
+                pkg.get("action_incorrect_status") or 0,
+                pkg.get("action_not_applicable") or 0,
+                pkg.get("action_need_review") or 0,
+                pkg.get("action_review_completed") or 0,
+                pkg.get("action_out_of_scope") or 0,
+                pkg.get("action_others") or 0,
+            ])
+
+        output = io.BytesIO()
+        wb.save(output)
+        content_bytes = output.getvalue()
+        output.seek(0)
+
+        date_str = datetime.now(timezone.utc).strftime("%Y-%m-%d")
+        download_filename = f"Loan_Packages_{date_str}.xlsx"
+
+        return StreamingResponse(
+            output,
+            media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+            headers={
+                "Content-Disposition": f'attachment; filename="{download_filename}"',
+                "Content-Length": str(len(content_bytes)),
+                "Access-Control-Expose-Headers": "Content-Disposition, Content-Length",
+            },
+        )
+    except HTTPException:
+        raise
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Packages export failed: {str(e)}")
 
 class BulkExportRequest(BaseModel):
     package_ids: List[int]

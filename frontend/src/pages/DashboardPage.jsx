@@ -7,7 +7,7 @@ import { loanService } from '../services/loanService';
 import { DataTable } from '../components/DataTable';
 import Tooltip from '../components/Tooltip';
 import { notify } from '../utils/toast';
-import { exportPackagesToExcel, exportToExcel } from '../utils/excelExport';
+import { exportToExcel } from '../utils/excelExport';
 
 
 /** Safely parse dates, ensuring UTC timestamps without a timezone suffix are treated as UTC */
@@ -277,10 +277,12 @@ const DashboardPage = () => {
 
   useEffect(() => {
     let active = true;
+    const controller = new AbortController();
     setLoading(true);
     setError('');
     loanService.getPackages(
-      buildQueryParams({ include_filter_options: Object.keys(serverFilterOptions).length === 0 })
+      buildQueryParams({ include_filter_options: Object.keys(serverFilterOptions).length === 0 }),
+      { signal: controller.signal }
     )
       .then(response => {
         if (active) {
@@ -296,7 +298,7 @@ const DashboardPage = () => {
         }
       })
       .catch(err => {
-        if (active) {
+        if (active && err.name !== 'AbortError') {
           setError(err.message || 'An error occurred while fetching packages.');
         }
       })
@@ -307,6 +309,7 @@ const DashboardPage = () => {
       });
     return () => {
       active = false;
+      controller.abort();
     };
   }, [buildQueryParams]);
 
@@ -510,12 +513,12 @@ const DashboardPage = () => {
     setSelectedPreset('');
   }, []);
 
-  // Export full or filtered dashboard packages list to Excel
+  // Export full or filtered dashboard packages list to Excel via server-side streaming
   const handleExportPackages = useCallback(async () => {
     setExportLoading(true);
     try {
       const { fromIso, toIso } = getUtcDateBounds(fromDate, toDate);
-      const response = await loanService.getPackages({
+      const blob = await loanService.exportPackagesExcel({
         search: searchTerm,
         from_date: fromIso,
         to_date: toIso,
@@ -523,23 +526,25 @@ const DashboardPage = () => {
         sort_dir: sortConfig?.direction || 'desc',
         filters: columnFilters,
       });
-      const records = response?.packages || [];
-      if (records.length === 0) {
-        notify.warning('No package data to export for the selected filter');
-        return;
-      }
       const dateStr = new Date().toISOString().split('T')[0];
       const filenameSuffix = (fromDate || toDate)
         ? `_${fromDate || 'start'}_to_${toDate || 'end'}`
         : '';
-      exportPackagesToExcel({
-        packages: records,
-        filename: `Loan_Packages_${dateStr}${filenameSuffix}`
-      });
-      notify.success(`Exported ${records.length} package${records.length === 1 ? '' : 's'} to Excel successfully!`);
+      const filename = `Loan_Packages_${dateStr}${filenameSuffix}.xlsx`;
+
+      const url = window.URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = filename;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      window.URL.revokeObjectURL(url);
+
+      notify.success('Exported packages to Excel successfully!');
     } catch (err) {
       console.error('Failed to export loan packages to Excel:', err);
-      notify.error('Failed to export packages to Excel');
+      notify.error(err.message || 'Failed to export packages to Excel');
     } finally {
       setExportLoading(false);
     }
