@@ -600,6 +600,7 @@ export const UserManagementTable = () => {
         </div>
       )}
       <DataTable 
+        persistKey="user_management"
         data={users}
         columns={columns}
         loading={loading}

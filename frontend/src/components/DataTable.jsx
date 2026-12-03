@@ -2,6 +2,7 @@ import React, { useState, useMemo, useEffect, useLayoutEffect, useRef, useCallba
 import { createPortal } from 'react-dom';
 import { TableSkeleton } from './SkeletonLoader';
 import Tooltip from './Tooltip';
+import { loadPersistedTableState, savePersistedTableState } from '../utils/tablePersistence';
 
 const NUMERIC_OPERATORS = [
   { value: '=', label: '= (Equals)' },
@@ -582,6 +583,7 @@ export const DataTable = ({
   // Column reordering props
   enableColumnReorder = true,
   onColumnOrderChange = null,
+  persistKey = null,
   // Server-side props
   serverSide = false,
   totalCount,
@@ -600,12 +602,47 @@ export const DataTable = ({
   expandOnRowClick = false,
   onRowClick = null,
 }) => {
-  const [searchTerm, setSearchTerm] = useState('');
-  const [columnFilters, setColumnFilters] = useState(initialColumnFilters);
+  const [searchTerm, setSearchTerm] = useState(() => {
+    const saved = persistKey ? loadPersistedTableState(persistKey, null) : null;
+    return typeof saved?.searchTerm === 'string' ? saved.searchTerm : '';
+  });
+  const [columnFilters, setColumnFilters] = useState(() => {
+    const saved = persistKey ? loadPersistedTableState(persistKey, null) : null;
+    return saved?.columnFilters && typeof saved.columnFilters === 'object'
+      ? saved.columnFilters
+      : initialColumnFilters;
+  });
   const [activeModalKey, setActiveModalKey] = useState(null);
-  const [sortConfig, setSortConfig] = useState({ key: null, direction: 'asc' });
-  const [currentPage, setCurrentPage] = useState(1);
-  const [itemsPerPage, setItemsPerPage] = useState(defaultItemsPerPage);
+  const [sortConfig, setSortConfig] = useState(() => {
+    const saved = persistKey ? loadPersistedTableState(persistKey, null) : null;
+    return saved?.sortConfig && typeof saved.sortConfig === 'object'
+      ? saved.sortConfig
+      : { key: null, direction: 'asc' };
+  });
+  const [currentPage, setCurrentPage] = useState(() => {
+    const saved = persistKey ? loadPersistedTableState(persistKey, null) : null;
+    return typeof saved?.currentPage === 'number' && saved.currentPage >= 1
+      ? saved.currentPage
+      : 1;
+  });
+  const [itemsPerPage, setItemsPerPage] = useState(() => {
+    const saved = persistKey ? loadPersistedTableState(persistKey, null) : null;
+    return typeof saved?.itemsPerPage === 'number' && saved.itemsPerPage >= 1
+      ? saved.itemsPerPage
+      : defaultItemsPerPage;
+  });
+
+  // Persist table filter, search, sort, and pagination state to sessionStorage
+  useEffect(() => {
+    if (!persistKey) return;
+    savePersistedTableState(persistKey, {
+      searchTerm,
+      columnFilters,
+      sortConfig,
+      currentPage,
+      itemsPerPage,
+    });
+  }, [persistKey, searchTerm, columnFilters, sortConfig, currentPage, itemsPerPage]);
   const [internalExpandedKeys, setInternalExpandedKeys] = useState(new Set());
   const filterBtnRefs = useRef({});
   const tableContainerRef = useRef(null);
@@ -753,9 +790,14 @@ export const DataTable = ({
     }
   }, [onRowClick, renderExpandedRow, expandOnRowClick, getRowKey, handleRowExpandToggle]);
 
-  // Debounce server side search
+  // Debounce server side search (skip initial mount so restored state isn't overwritten)
+  const isFirstSearchRender = useRef(true);
   useEffect(() => {
     if (!serverSide) return;
+    if (isFirstSearchRender.current) {
+      isFirstSearchRender.current = false;
+      return;
+    }
     const timer = setTimeout(() => {
       if (onSearchChange) {
         onSearchChange(searchTerm);
@@ -1045,17 +1087,22 @@ export const DataTable = ({
   const totalPages = Math.ceil(totalEntries / itemsPerPage) || 1;
 
   // Reset to page 1 if search or filters change (client-side mode), or if server-side page exceeds totalPages
+  const isFirstFilterRender = useRef(true);
   useEffect(() => {
+    if (isFirstFilterRender.current) {
+      isFirstFilterRender.current = false;
+      return;
+    }
     if (!serverSide) {
       setCurrentPage(1);
     }
   }, [serverSide, searchTerm, columnFilters, itemsPerPage]);
 
   useEffect(() => {
-    if (serverSide && totalPages >= 1 && currentPage > totalPages) {
+    if (serverSide && !loading && totalPages >= 1 && currentPage > totalPages) {
       setCurrentPage(1);
     }
-  }, [serverSide, totalPages, currentPage]);
+  }, [serverSide, loading, totalPages, currentPage]);
 
   // Mobile Card View Column Categorizations
   const snoCol = useMemo(() => {

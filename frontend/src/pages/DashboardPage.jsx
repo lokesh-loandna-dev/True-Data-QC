@@ -8,6 +8,7 @@ import { DataTable } from '../components/DataTable';
 import Tooltip from '../components/Tooltip';
 import { notify } from '../utils/toast';
 import { exportToExcel } from '../utils/excelExport';
+import { useSessionStorageState } from '../utils/tablePersistence';
 
 
 /** Safely parse dates, ensuring UTC timestamps without a timezone suffix are treated as UTC */
@@ -179,11 +180,11 @@ const DashboardPage = () => {
   const navigate = useNavigate();
   const [packages, setPackages] = useState([]);
   const [totalCount, setTotalCount] = useState(0);
-  const [page, setPage] = useState(1);
-  const [limit, setLimit] = useState(10);
-  const [searchTerm, setSearchTerm] = useState('');
-  const [sortConfig, setSortConfig] = useState({ key: 'uploaded_at', direction: 'desc' });
-  const [columnFilters, setColumnFilters] = useState({});
+  const [page, setPage] = useSessionStorageState('dashboard_packages:page', 1);
+  const [limit, setLimit] = useSessionStorageState('dashboard_packages:limit', 10);
+  const [searchTerm, setSearchTerm] = useSessionStorageState('dashboard_packages:searchTerm', '');
+  const [sortConfig, setSortConfig] = useSessionStorageState('dashboard_packages:sortConfig', { key: 'uploaded_at', direction: 'desc' });
+  const [columnFilters, setColumnFilters] = useSessionStorageState('dashboard_packages:columnFilters', {});
   const [serverFilterOptions, setServerFilterOptions] = useState({});
   const [exportLoading, setExportLoading] = useState(false);
   const [loading, setLoading] = useState(true);
@@ -200,12 +201,12 @@ const DashboardPage = () => {
   const [bulkDeleteLoading, setBulkDeleteLoading] = useState(false);
 
   // Expandable Row State
-  const [expandedRowKeys, setExpandedRowKeys] = useState([]);
+  const [expandedRowKeys, setExpandedRowKeys] = useSessionStorageState('dashboard_packages:expandedRowKeys', []);
 
   // Date-based filter state
-  const [fromDate, setFromDate] = useState('');
-  const [toDate, setToDate] = useState('');
-  const [selectedPreset, setSelectedPreset] = useState('');
+  const [fromDate, setFromDate] = useSessionStorageState('dashboard_packages:fromDate', '');
+  const [toDate, setToDate] = useSessionStorageState('dashboard_packages:toDate', '');
+  const [selectedPreset, setSelectedPreset] = useSessionStorageState('dashboard_packages:selectedPreset', '');
 
   const isSuperAdmin = useMemo(() => {
     const r = (user?.role || '').trim().toLowerCase();
@@ -1146,7 +1147,7 @@ const DashboardPage = () => {
   ]);
 
   const packageHeaderActions = useCallback(() => {
-    const isFiltered = Boolean(fromDate || toDate || searchTerm || Object.keys(columnFilters).length > 0);
+    const isFiltered = Boolean(fromDate || toDate || searchTerm || Object.keys(columnFilters || {}).length > 0);
     const count = totalCount;
 
     return (
@@ -1308,6 +1309,7 @@ const DashboardPage = () => {
           </div>
 
           <DataTable
+            persistKey="dashboard_packages"
             data={dateFilteredPackages}
             columns={packageColumns}
             loading={loading}

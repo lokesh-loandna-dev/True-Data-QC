@@ -346,6 +346,7 @@ export const ProhanceTable = ({ registerFileInputRef }) => {
       </div>
 
       <DataTable
+        persistKey="prohance_reports"
         data={data}
         columns={columns}
         loading={loading}

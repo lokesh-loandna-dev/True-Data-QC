@@ -4,6 +4,7 @@ import { dataDictionaryService } from '../../../services/dataDictionaryService';
 import { DataTable } from '../../../components/DataTable';
 import Tooltip from '../../../components/Tooltip';
 import { notify } from '../../../utils/toast';
+import { useSessionStorageState } from '../../../utils/tablePersistence';
 
 const DataDictionaryTable = () => {
   const { user } = useAuth();
@@ -30,12 +31,12 @@ const DataDictionaryTable = () => {
   const [error, setError] = useState('');
   const [success, setSuccess] = useState('');
 
-  const [page, setPage] = useState(1);
-  const [limit, setLimit] = useState(10);
-  const [search, setSearch] = useState('');
-  const [sortBy, setSortBy] = useState('id');
-  const [sortOrder, setSortOrder] = useState('asc');
-  const [filters, setFilters] = useState({});
+  const [page, setPage] = useSessionStorageState('data_dictionary:page', 1);
+  const [limit, setLimit] = useSessionStorageState('data_dictionary:limit', 10);
+  const [search, setSearch] = useSessionStorageState('data_dictionary:search', '');
+  const [sortBy, setSortBy] = useSessionStorageState('data_dictionary:sortBy', 'id');
+  const [sortOrder, setSortOrder] = useSessionStorageState('data_dictionary:sortOrder', 'asc');
+  const [filters, setFilters] = useSessionStorageState('data_dictionary:filters', {});
 
   const DEFAULT_COLUMNS = useMemo(() => [
     {
@@ -440,6 +441,7 @@ const DataDictionaryTable = () => {
   return (
     <div className="flex-1 flex flex-col min-h-0 h-full overflow-hidden">
       <DataTable
+        persistKey="data_dictionary"
         data={data}
         columns={visibleColumns}
         loading={loading}
