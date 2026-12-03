@@ -178,6 +178,14 @@ const DashboardPage = () => {
   const { user } = useAuth();
   const navigate = useNavigate();
   const [packages, setPackages] = useState([]);
+  const [totalCount, setTotalCount] = useState(0);
+  const [page, setPage] = useState(1);
+  const [limit, setLimit] = useState(10);
+  const [searchTerm, setSearchTerm] = useState('');
+  const [sortConfig, setSortConfig] = useState({ key: 'uploaded_at', direction: 'desc' });
+  const [columnFilters, setColumnFilters] = useState({});
+  const [serverFilterOptions, setServerFilterOptions] = useState({});
+  const [exportLoading, setExportLoading] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [rowExportLoadingId, setRowExportLoadingId] = useState(null);
@@ -215,13 +223,48 @@ const DashboardPage = () => {
     setExpandedRowKeys((prev) => (prev.includes(key) ? [] : [key]));
   }, []);
 
+  const getUtcDateBounds = useCallback((fDate, tDate) => {
+    let fromIso = '';
+    let toIso = '';
+    if (fDate) {
+      const [y, m, d] = fDate.split('-').map(Number);
+      fromIso = new Date(y, m - 1, d, 0, 0, 0, 0).toISOString();
+    }
+    if (tDate) {
+      const [y, m, d] = tDate.split('-').map(Number);
+      toIso = new Date(y, m - 1, d, 23, 59, 59, 999).toISOString();
+    }
+    return { fromIso, toIso };
+  }, []);
+
+  const buildQueryParams = useCallback((overrides = {}) => {
+    const { fromIso, toIso } = getUtcDateBounds(fromDate, toDate);
+    return {
+      page,
+      limit,
+      search: searchTerm,
+      from_date: fromIso,
+      to_date: toIso,
+      sort_by: sortConfig?.key || 'uploaded_at',
+      sort_dir: sortConfig?.direction || 'desc',
+      filters: columnFilters,
+      ...overrides,
+    };
+  }, [page, limit, searchTerm, fromDate, toDate, sortConfig, columnFilters, getUtcDateBounds]);
+
   const fetchPackages = useCallback(async () => {
     setLoading(true);
     setError('');
     try {
-      const response = await loanService.getPackages();
+      const response = await loanService.getPackages(
+        buildQueryParams({ include_filter_options: Object.keys(serverFilterOptions).length === 0 })
+      );
       if (response.status === 'success') {
         setPackages(response.packages || []);
+        setTotalCount(response.total ?? (response.packages ? response.packages.length : 0));
+        if (response.filter_options) {
+          setServerFilterOptions(response.filter_options);
+        }
       } else {
         setError('Failed to fetch saved packages.');
       }
@@ -230,15 +273,23 @@ const DashboardPage = () => {
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [buildQueryParams, serverFilterOptions]);
 
   useEffect(() => {
     let active = true;
-    loanService.getPackages()
+    setLoading(true);
+    setError('');
+    loanService.getPackages(
+      buildQueryParams({ include_filter_options: Object.keys(serverFilterOptions).length === 0 })
+    )
       .then(response => {
         if (active) {
           if (response.status === 'success') {
             setPackages(response.packages || []);
+            setTotalCount(response.total ?? (response.packages ? response.packages.length : 0));
+            if (response.filter_options) {
+              setServerFilterOptions(response.filter_options);
+            }
           } else {
             setError('Failed to fetch saved packages.');
           }
@@ -257,6 +308,33 @@ const DashboardPage = () => {
     return () => {
       active = false;
     };
+  }, [buildQueryParams]);
+
+  const handlePageChange = useCallback((newPage) => {
+    setPage(newPage);
+  }, []);
+
+  const handleItemsPerPageChange = useCallback((newLimit) => {
+    setLimit(newLimit);
+    setPage(1);
+  }, []);
+
+  const handleSearchChange = useCallback((val) => {
+    setSearchTerm((prev) => {
+      if (prev === val) return prev;
+      setPage(1);
+      return val;
+    });
+  }, []);
+
+  const handleSortChange = useCallback((nextSort) => {
+    setSortConfig(nextSort);
+    setPage(1);
+  }, []);
+
+  const handleFilterChange = useCallback((nextFilters) => {
+    setColumnFilters(nextFilters || {});
+    setPage(1);
   }, []);
 
   const handleDeletePackage = useCallback(async (packageId, filename) => {
@@ -348,35 +426,11 @@ const DashboardPage = () => {
     }
   }, []);
 
-  // Filter packages based on fromDate and toDate
-  const dateFilteredPackages = useMemo(() => {
-    if (!fromDate && !toDate) return packages;
-
-    let startTimestamp = null;
-    if (fromDate) {
-      const [y, m, d] = fromDate.split('-').map(Number);
-      startTimestamp = new Date(y, m - 1, d, 0, 0, 0, 0).getTime();
-    }
-
-    let endTimestamp = null;
-    if (toDate) {
-      const [y, m, d] = toDate.split('-').map(Number);
-      endTimestamp = new Date(y, m - 1, d, 23, 59, 59, 999).getTime();
-    }
-
-    return packages.filter((pkg) => {
-      if (!pkg.uploaded_at) return false;
-      const parsed = parseUtcDate(pkg.uploaded_at);
-      const pkgTime = parsed ? parsed.getTime() : NaN;
-      if (isNaN(pkgTime)) return false;
-
-      if (startTimestamp !== null && pkgTime < startTimestamp) return false;
-      if (endTimestamp !== null && pkgTime > endTimestamp) return false;
-      return true;
-    });
-  }, [packages, fromDate, toDate]);
+  // Server already filters by date; keep alias for downstream references
+  const dateFilteredPackages = packages;
 
   const handlePresetSelect = useCallback((preset) => {
+    setPage(1);
     if (!preset || preset === 'clear' || preset === 'all') {
       setSelectedPreset('');
       setFromDate('');
@@ -423,6 +477,7 @@ const DashboardPage = () => {
 
   const handleFromDateChange = useCallback((e) => {
     const val = e.target.value;
+    setPage(1);
     setFromDate(val);
     if (!val && !toDate) {
       setSelectedPreset('');
@@ -436,6 +491,7 @@ const DashboardPage = () => {
 
   const handleToDateChange = useCallback((e) => {
     const val = e.target.value;
+    setPage(1);
     setToDate(val);
     if (!val && !fromDate) {
       setSelectedPreset('');
@@ -448,16 +504,27 @@ const DashboardPage = () => {
   }, [fromDate]);
 
   const handleClearDateFilter = useCallback(() => {
+    setPage(1);
     setFromDate('');
     setToDate('');
     setSelectedPreset('');
   }, []);
 
   // Export full or filtered dashboard packages list to Excel
-  const handleExportPackages = useCallback((dataToExport) => {
+  const handleExportPackages = useCallback(async () => {
+    setExportLoading(true);
     try {
-      const records = dataToExport !== undefined ? dataToExport : (fromDate || toDate ? dateFilteredPackages : packages);
-      if (!records || records.length === 0) {
+      const { fromIso, toIso } = getUtcDateBounds(fromDate, toDate);
+      const response = await loanService.getPackages({
+        search: searchTerm,
+        from_date: fromIso,
+        to_date: toIso,
+        sort_by: sortConfig?.key || 'uploaded_at',
+        sort_dir: sortConfig?.direction || 'desc',
+        filters: columnFilters,
+      });
+      const records = response?.packages || [];
+      if (records.length === 0) {
         notify.warning('No package data to export for the selected filter');
         return;
       }
@@ -473,8 +540,10 @@ const DashboardPage = () => {
     } catch (err) {
       console.error('Failed to export loan packages to Excel:', err);
       notify.error('Failed to export packages to Excel');
+    } finally {
+      setExportLoading(false);
     }
-  }, [packages, dateFilteredPackages, fromDate, toDate]);
+  }, [fromDate, toDate, searchTerm, sortConfig, columnFilters, getUtcDateBounds]);
 
   // Selected packages from current dateFilteredPackages
   const selectedPackages = useMemo(() => {
@@ -1071,10 +1140,9 @@ const DashboardPage = () => {
     handleToggleSelectRow
   ]);
 
-  const packageHeaderActions = useCallback(({ filteredData }) => {
-    const exportData = filteredData !== undefined ? filteredData : dateFilteredPackages;
-    const isFiltered = Boolean(fromDate || toDate) || (exportData && exportData.length !== packages.length);
-    const count = exportData?.length || 0;
+  const packageHeaderActions = useCallback(() => {
+    const isFiltered = Boolean(fromDate || toDate || searchTerm || Object.keys(columnFilters).length > 0);
+    const count = totalCount;
 
     return (
       <div className="flex items-center gap-2 sm:gap-2.5 flex-wrap">
@@ -1146,8 +1214,8 @@ const DashboardPage = () => {
           <Tooltip text={isFiltered ? `Export ${count} filtered package(s) to Excel` : 'Export packages to Excel'} position="bottom">
             <button
               type="button"
-              onClick={() => handleExportPackages(exportData)}
-              disabled={loading || count === 0}
+              onClick={handleExportPackages}
+              disabled={loading || exportLoading || count === 0}
               className="h-9 px-2.5 inline-flex items-center justify-center gap-1.5 border border-[var(--border)] bg-[var(--bg-surface)] hover:bg-[var(--success-bg)] hover:border-[var(--success)]/40 text-[var(--success)] disabled:opacity-50 disabled:cursor-not-allowed font-medium rounded-lg text-xs transition-all shadow-2xs hover:shadow-xs cursor-pointer select-none whitespace-nowrap"
               aria-label="Export to Excel"
             >
@@ -1196,13 +1264,16 @@ const DashboardPage = () => {
       </div>
     );
   }, [
-    dateFilteredPackages,
+    totalCount,
     fromDate,
     toDate,
     selectedPreset,
+    searchTerm,
+    columnFilters,
     packages,
     isAdmin,
     loading,
+    exportLoading,
     handleFromDateChange,
     handleToDateChange,
     handleClearDateFilter,
@@ -1241,6 +1312,14 @@ const DashboardPage = () => {
             pagination={true}
             itemsPerPageOptions={[5, 10, 25, 50]}
             defaultItemsPerPage={10}
+            serverSide={true}
+            totalCount={totalCount}
+            serverFilterOptions={serverFilterOptions}
+            onPageChange={handlePageChange}
+            onItemsPerPageChange={handleItemsPerPageChange}
+            onSearchChange={handleSearchChange}
+            onSortChange={handleSortChange}
+            onFilterChange={handleFilterChange}
             emptyMessage={
               (fromDate || toDate) ? (
                 <div className="flex flex-col items-center justify-center gap-2 py-4">

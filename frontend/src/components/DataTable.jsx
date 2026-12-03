@@ -1044,12 +1044,18 @@ export const DataTable = ({
   const totalEntries = serverSide ? (totalCount !== undefined ? totalCount : data.length) : sortedData.length;
   const totalPages = Math.ceil(totalEntries / itemsPerPage) || 1;
 
-  // Reset to page 1 if search or filters change (client-side mode)
+  // Reset to page 1 if search or filters change (client-side mode), or if server-side page exceeds totalPages
   useEffect(() => {
     if (!serverSide) {
       setCurrentPage(1);
     }
   }, [serverSide, searchTerm, columnFilters, itemsPerPage]);
+
+  useEffect(() => {
+    if (serverSide && totalPages >= 1 && currentPage > totalPages) {
+      setCurrentPage(1);
+    }
+  }, [serverSide, totalPages, currentPage]);
 
   // Mobile Card View Column Categorizations
   const snoCol = useMemo(() => {

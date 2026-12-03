@@ -16,6 +16,7 @@ sys.path.insert(0, str(BASE_DIR))
 load_dotenv(BASE_DIR / ".env")
 
 from app.database.connection import init_db, engine
+from app.security import is_super_admin
 from app.routers.loans import (
     ensure_dict_cache,
     DATA_DICT,
@@ -29,11 +30,12 @@ from app.routers.loans import (
     PRE_UW_RULES,
     JUNIOR_UW_RULES,
     cv_pre,
-    cv_junior
+    cv_junior,
+    _check_has_ingestion_mode_col,
 )
 
 # Default configuration
-DEFAULT_SAMPLES_DIR = r"C:\Users\lsaravanan\Downloads\samples"
+DEFAULT_SAMPLES_DIR = r"C:\Users\lsaravanan\Lokesh_ws\truedata_Samples"
 DEFAULT_USER_EMAIL = "lsaravanan@loandna.com"
 
 
@@ -52,6 +54,55 @@ def list_all_users(conn):
     """Fetch all users to present as options when email is not found."""
     query = text("SELECT id, username, email, role FROM users ORDER BY id ASC")
     return conn.execute(query).mappings().all()
+
+
+def prompt_for_user(conn, cli_email: str = None):
+    """Resolve target user from CLI --email or interactive prompt."""
+    if cli_email:
+        target_user = get_user_by_email(conn, cli_email)
+        if not target_user:
+            print(f"[x] User with email '{cli_email}' was NOT found in the database!")
+            print("\nAvailable registered users in database:")
+            for u in list_all_users(conn):
+                print(f"  - ID: {u['id']}, Username: {u['username']}, Email: {u['email']}, Role: {u['role']}")
+            print("\nPlease re-run the script with --email <one_of_the_above_emails>")
+            sys.exit(1)
+        return target_user
+
+    while True:
+        entered = input(f"\nEnter user email ID [{DEFAULT_USER_EMAIL}]: ").strip()
+        email_to_check = entered or DEFAULT_USER_EMAIL
+        target_user = get_user_by_email(conn, email_to_check)
+        if target_user:
+            return target_user
+
+        print(f"[x] User with email '{email_to_check}' was NOT found in the database!")
+        print("\nAvailable registered users in database:")
+        for u in list_all_users(conn):
+            print(f"  - ID: {u['id']}, Username: {u['username']}, Email: {u['email']}, Role: {u['role']}")
+
+
+def prompt_for_super_admin_mode(cli_mode: str = None) -> str:
+    """Resolve ingestion mode ('Pre Underwriter' or 'Junior Underwriter') for Super Admin."""
+    if cli_mode:
+        normalized = cli_mode.strip().lower()
+        if "junior" in normalized or normalized == "2":
+            return "Junior Underwriter"
+        if "pre" in normalized or normalized == "1":
+            return "Pre Underwriter"
+        print(f"[!] Invalid --mode '{cli_mode}'. Expected 'pre' or 'junior'.")
+        sys.exit(1)
+
+    print("\n[+] Super Admin detected. Select ingestion mode:")
+    print("    1. Pre Underwriter")
+    print("    2. Junior Underwriter")
+    while True:
+        choice = input("Enter mode (1 or 2) [1]: ").strip().lower()
+        if choice in ("", "1", "pre", "pre-underwrite", "pre underwriter"):
+            return "Pre Underwriter"
+        if choice in ("2", "junior", "junior-underwrite", "junior underwriter"):
+            return "Junior Underwriter"
+        print("[x] Invalid choice. Please enter 1 (Pre Underwriter) or 2 (Junior Underwriter).")
 
 
 def generate_past_timestamps(count: int, base_time: datetime = None):
@@ -100,7 +151,7 @@ def generate_past_timestamps(count: int, base_time: datetime = None):
     return timestamps
 
 
-def process_and_ingest_excel(file_path: Path, target_timestamp: datetime, user_id: int, conn):
+def process_and_ingest_excel(file_path: Path, target_timestamp: datetime, user_id: int, conn, ingestion_mode: str = None):
     """
     Validates and ingests a single Excel file using the exact business rules and schema
     as the True Data QC application.
@@ -178,7 +229,10 @@ def process_and_ingest_excel(file_path: Path, target_timestamp: datetime, user_i
     user_role = str(target_user["role"] if target_user else "").strip().lower()
     username = target_user["username"] if target_user else "N/A"
 
-    if "junior" in user_role:
+    effective_mode = str(ingestion_mode or "").strip().lower()
+    use_junior = ("junior" in effective_mode) if effective_mode else ("junior" in user_role)
+
+    if use_junior:
         active_folder = JUNIOR_UW_DIR
         active_rules = JUNIOR_UW_RULES
         active_module = cv_junior
@@ -219,21 +273,39 @@ def process_and_ingest_excel(file_path: Path, target_timestamp: datetime, user_i
                 break
 
     # 5. Insert Package into `loan_packages` with specific `uploaded_at` timestamp
-    insert_package_sql = text("""
-    INSERT INTO loan_packages (
-        filename, loan_id, user_id, uploaded_at, total_fields, matched, unmatched, type_pass, type_fail, blank_values,
-        total_enum, enum_pass, enum_format_variance, enum_fail, enum_no_list,
-        numeric_format_flagged, total_macro, macro_valid, macro_invalid,
-        final_valid, final_invalid, final_blank
-    )
-    OUTPUT INSERTED.id
-    VALUES (
-        :filename, :loan_id, :user_id, :uploaded_at, :total_fields, :matched, :unmatched, :type_pass, :type_fail, :blank_values,
-        :total_enum, :enum_pass, :enum_format_variance, :enum_fail, :enum_no_list,
-        :numeric_format_flagged, :total_macro, :macro_valid, :macro_invalid,
-        :final_valid, :final_invalid, :final_blank
-    )
-    """)
+    has_mode_col = _check_has_ingestion_mode_col(conn)
+    if has_mode_col:
+        insert_package_sql = text("""
+        INSERT INTO loan_packages (
+            filename, loan_id, user_id, uploaded_at, total_fields, matched, unmatched, type_pass, type_fail, blank_values,
+            total_enum, enum_pass, enum_format_variance, enum_fail, enum_no_list,
+            numeric_format_flagged, total_macro, macro_valid, macro_invalid,
+            final_valid, final_invalid, final_blank, ingestion_mode
+        )
+        OUTPUT INSERTED.id
+        VALUES (
+            :filename, :loan_id, :user_id, :uploaded_at, :total_fields, :matched, :unmatched, :type_pass, :type_fail, :blank_values,
+            :total_enum, :enum_pass, :enum_format_variance, :enum_fail, :enum_no_list,
+            :numeric_format_flagged, :total_macro, :macro_valid, :macro_invalid,
+            :final_valid, :final_invalid, :final_blank, :ingestion_mode
+        )
+        """)
+    else:
+        insert_package_sql = text("""
+        INSERT INTO loan_packages (
+            filename, loan_id, user_id, uploaded_at, total_fields, matched, unmatched, type_pass, type_fail, blank_values,
+            total_enum, enum_pass, enum_format_variance, enum_fail, enum_no_list,
+            numeric_format_flagged, total_macro, macro_valid, macro_invalid,
+            final_valid, final_invalid, final_blank
+        )
+        OUTPUT INSERTED.id
+        VALUES (
+            :filename, :loan_id, :user_id, :uploaded_at, :total_fields, :matched, :unmatched, :type_pass, :type_fail, :blank_values,
+            :total_enum, :enum_pass, :enum_format_variance, :enum_fail, :enum_no_list,
+            :numeric_format_flagged, :total_macro, :macro_valid, :macro_invalid,
+            :final_valid, :final_invalid, :final_blank
+        )
+        """)
 
     params = {
         "filename": filename,
@@ -257,8 +329,10 @@ def process_and_ingest_excel(file_path: Path, target_timestamp: datetime, user_i
         "macro_invalid": int(stats.get("Macro Invalid", 0)),
         "final_valid": int(stats.get("Final Valid", 0)),
         "final_invalid": int(stats.get("Final Invalid", 0)),
-        "final_blank": int(stats.get("Final Blank", 0))
+        "final_blank": int(stats.get("Final Blank", 0)),
     }
+    if has_mode_col:
+        params["ingestion_mode"] = role_label
 
     package_id = conn.execute(insert_package_sql, params).scalar()
 
@@ -298,6 +372,7 @@ def process_and_ingest_excel(file_path: Path, target_timestamp: datetime, user_i
         fin_rem = row_res[14] if has_condition_text_outcome else (row_res[12] if len(row_res) > 12 else "")
 
         if raw_row and isinstance(raw_row, dict):
+            raw_row["ingestion_mode"] = role_label
             if cond_text is not None:
                 raw_row["Condition Text"] = cond_text
             if cond_outcome is not None:
@@ -353,8 +428,13 @@ def main():
     )
     parser.add_argument(
         "--email",
-        default=DEFAULT_USER_EMAIL,
-        help=f"Email of the user account under which to ingest the packages (default: {DEFAULT_USER_EMAIL})"
+        default=None,
+        help=f"Email of the user account under which to ingest the packages (prompts if omitted; default in prompt: {DEFAULT_USER_EMAIL})"
+    )
+    parser.add_argument(
+        "--mode",
+        default=None,
+        help="Ingestion mode for Super Admin ('pre' or 'junior'; prompts if omitted)"
     )
     parser.add_argument(
         "--clear-existing",
@@ -376,22 +456,19 @@ def main():
         sys.exit(1)
 
     # 2. Check and locate user by email
+    selected_mode = None
     with engine.connect() as conn:
-        target_user = get_user_by_email(conn, args.email)
-        if not target_user:
-            print(f"[x] User with email '{args.email}' was NOT found in the database!")
-            print("\nAvailable registered users in database:")
-            users = list_all_users(conn)
-            for u in users:
-                print(f"  - ID: {u['id']}, Username: {u['username']}, Email: {u['email']}, Role: {u['role']}")
-            print(f"\nPlease re-run the script with --email <one_of_the_above_emails>")
-            sys.exit(1)
+        target_user = prompt_for_user(conn, args.email)
 
-        print(f"[+] User Verified for Ingestion:")
+        print(f"\n[+] User Verified for Ingestion:")
         print(f"    - ID:       {target_user['id']}")
         print(f"    - Username: {target_user['username']}")
         print(f"    - Email:    {target_user['email']}")
         print(f"    - Role:     {target_user['role']}")
+
+        if is_super_admin(target_user["role"]):
+            selected_mode = prompt_for_super_admin_mode(args.mode)
+            print(f"[+] Selected Ingestion Mode: {selected_mode}")
 
         # Optional: clear existing packages
         if args.clear_existing:
@@ -435,7 +512,7 @@ def main():
         for idx, (f_path, (ts, label)) in enumerate(zip(excel_files, timestamps), start=1):
             print(f"\n[{idx}/{len(excel_files)}] Processing: {f_path.name}...")
             try:
-                res = process_and_ingest_excel(f_path, ts, target_user["id"], conn)
+                res = process_and_ingest_excel(f_path, ts, target_user["id"], conn, ingestion_mode=selected_mode)
                 conn.commit()
                 ingested_summary.append({**res, "label": label})
                 print(f"    [OK] Package ID: {res['package_id']} | Loan ID: {res['loan_id']} | Date: {ts} | Fields: {res['total_fields']}")
@@ -447,6 +524,8 @@ def main():
     print("\n" + "=" * 80)
     print(f" INGESTION COMPLETE: {len(ingested_summary)} / {len(excel_files)} PACKAGES INGESTED")
     print(f" Ingested User: {target_user['username']} ({target_user['email']})")
+    if selected_mode:
+        print(f" Ingestion Mode: {selected_mode}")
     print("=" * 80)
     print(f"{'Pkg ID':<8} {'Filename':<18} {'Loan ID':<16} {'Ingested Date/Time':<22} {'Test Preset'}")
     print("-" * 80)

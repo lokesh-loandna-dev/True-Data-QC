@@ -869,8 +869,174 @@ def save_loan_package(body: LoanSaveRequest, user_id: int = Depends(get_current_
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
 
+_AGG_RECORD_SELECT = """
+    SELECT
+        package_id,
+        SUM(CASE WHEN LOWER(LTRIM(RTRIM(final_result))) = 'valid' THEN 1 ELSE 0 END) AS fr_valid,
+        SUM(CASE WHEN LOWER(LTRIM(RTRIM(final_result))) = 'invalid' THEN 1 ELSE 0 END) AS fr_invalid,
+        SUM(CASE WHEN LOWER(LTRIM(RTRIM(final_result))) = 'review required' THEN 1 ELSE 0 END) AS fr_review_required,
+        SUM(CASE WHEN LOWER(LTRIM(RTRIM(action))) = 'corrected' THEN 1 ELSE 0 END) AS action_corrected,
+        SUM(CASE WHEN LOWER(LTRIM(RTRIM(action))) = 'incorrect status' THEN 1 ELSE 0 END) AS action_incorrect_status,
+        SUM(CASE WHEN LOWER(LTRIM(RTRIM(action))) = 'not applicable' THEN 1 ELSE 0 END) AS action_not_applicable,
+        SUM(CASE WHEN LOWER(LTRIM(RTRIM(action))) = 'need review' THEN 1 ELSE 0 END) AS action_need_review,
+        SUM(CASE WHEN LOWER(LTRIM(RTRIM(action))) = 'review completed' THEN 1 ELSE 0 END) AS action_review_completed,
+        SUM(CASE WHEN LOWER(LTRIM(RTRIM(action))) = 'out of scope' THEN 1 ELSE 0 END) AS action_out_of_scope,
+        SUM(CASE WHEN LOWER(LTRIM(RTRIM(action))) = 'others' THEN 1 ELSE 0 END) AS action_others,
+        SUM(CASE
+            WHEN LOWER(LTRIM(RTRIM(final_result))) IN ('invalid', 'review required')
+             AND (action IS NULL OR LTRIM(RTRIM(action)) = '' OR LOWER(LTRIM(RTRIM(action))) IN ('select', '-- select --', 'none'))
+            THEN 1 ELSE 0
+        END) AS yet_to_take_action
+    FROM loan_package_records WITH (NOLOCK)
+"""
+
+_PKG_FILTER_COLS = {
+    "filename": "lp.filename",
+    "loan_id": "lp.loan_id",
+    "uploaded_by": "u.username",
+    "ingestion_mode": "lp.ingestion_mode",
+    "uploaded_at": "CONVERT(VARCHAR(19), lp.uploaded_at, 120)",
+    "total_fields": "lp.total_fields",
+    "final_valid": "lp.final_valid",
+    "final_invalid": "lp.final_invalid",
+}
+
+_AGG_FILTER_COLS = {
+    "review_required": "COALESCE(agg.fr_review_required, 0)",
+    "yet_to_take_action": "COALESCE(agg.yet_to_take_action, 0)",
+    "action_corrected": "COALESCE(agg.action_corrected, 0)",
+    "action_incorrect_status": "COALESCE(agg.action_incorrect_status, 0)",
+    "action_not_applicable": "COALESCE(agg.action_not_applicable, 0)",
+    "action_need_review": "COALESCE(agg.action_need_review, 0)",
+    "action_review_completed": "COALESCE(agg.action_review_completed, 0)",
+    "action_out_of_scope": "COALESCE(agg.action_out_of_scope, 0)",
+    "action_others": "COALESCE(agg.action_others, 0)",
+}
+
+_AGG_FINAL_COLS = {
+    "final_valid": "COALESCE(agg.fr_valid, lp.final_valid)",
+    "final_invalid": "COALESCE(agg.fr_invalid, lp.final_invalid)",
+}
+
+
+def _parse_utc_param(val: Optional[str]) -> Optional[datetime]:
+    if not val:
+        return None
+    s = val.strip()
+    if s.endswith("Z"):
+        s = s[:-1] + "+00:00"
+    try:
+        dt = datetime.fromisoformat(s)
+        if dt.tzinfo is not None:
+            dt = dt.astimezone(timezone.utc).replace(tzinfo=None)
+        return dt
+    except Exception:
+        return None
+
+
+def _build_numeric_clause(expr: str, fval: dict, prefix: str, params: dict) -> Optional[str]:
+    op = str(fval.get("operator", "=")).strip().lower()
+    raw_v1 = fval.get("value")
+    if raw_v1 is None or str(raw_v1).strip() == "":
+        return None
+    try:
+        v1 = float(raw_v1)
+    except (TypeError, ValueError):
+        return None
+
+    p1 = f"{prefix}_v1"
+    params[p1] = v1
+    op_map = {"=": "=", "!=": "!=", ">": ">", ">=": ">=", "<": "<", "<=": "<="}
+    if op in op_map:
+        return f"CAST({expr} AS FLOAT) {op_map[op]} :{p1}"
+    if op == "between":
+        raw_v2 = fval.get("value2")
+        if raw_v2 is None or str(raw_v2).strip() == "":
+            return None
+        try:
+            v2 = float(raw_v2)
+        except (TypeError, ValueError):
+            return None
+        p2 = f"{prefix}_v2"
+        params[p2] = v2
+        lo, hi = (v1, v2) if v1 <= v2 else (v2, v1)
+        params[p1], params[p2] = lo, hi
+        return f"CAST({expr} AS FLOAT) BETWEEN :{p1} AND :{p2}"
+    return None
+
+
+def _build_column_filter_clauses(
+    parsed_filters: dict,
+    col_map: dict,
+    params: dict,
+    has_mode_col: bool,
+) -> List[str]:
+    clauses: List[str] = []
+    for idx, (col_key, fval) in enumerate(parsed_filters.items()):
+        if col_key == "ingestion_mode" and not has_mode_col:
+            continue
+        expr = col_map.get(col_key)
+        if not expr or fval is None:
+            continue
+        prefix = f"cf_{idx}"
+        if isinstance(fval, dict) and fval.get("type") == "number":
+            c = _build_numeric_clause(expr, fval, prefix, params)
+            if c:
+                clauses.append(c)
+        elif isinstance(fval, list) and len(fval) > 0:
+            clean_vals = [str(v).strip() for v in fval if v is not None and str(v).strip() != ""]
+            if clean_vals:
+                placeholders = []
+                for vi, v in enumerate(clean_vals):
+                    pname = f"{prefix}_{vi}"
+                    params[pname] = v
+                    placeholders.append(f":{pname}")
+                clauses.append(f"LTRIM(RTRIM(CAST({expr} AS NVARCHAR(500)))) IN ({', '.join(placeholders)})")
+        elif isinstance(fval, str) and fval.strip():
+            pname = f"{prefix}_s"
+            params[pname] = f"%{fval.strip()}%"
+            clauses.append(f"CAST({expr} AS NVARCHAR(500)) LIKE :{pname}")
+    return clauses
+
+
+def _apply_agg_defaults(pkg: dict, agg: Optional[dict]) -> None:
+    if agg:
+        pkg["final_valid"] = agg["fr_valid"] if agg.get("fr_valid") is not None else pkg.get("final_valid")
+        pkg["final_invalid"] = agg["fr_invalid"] if agg.get("fr_invalid") is not None else pkg.get("final_invalid")
+        pkg["review_required"] = agg.get("fr_review_required") or 0
+        pkg["action_corrected"] = agg.get("action_corrected") or 0
+        pkg["action_incorrect_status"] = agg.get("action_incorrect_status") or 0
+        pkg["action_not_applicable"] = agg.get("action_not_applicable") or 0
+        pkg["action_need_review"] = agg.get("action_need_review") or 0
+        pkg["action_review_completed"] = agg.get("action_review_completed") or 0
+        pkg["action_out_of_scope"] = agg.get("action_out_of_scope") or 0
+        pkg["action_others"] = agg.get("action_others") or 0
+        pkg["yet_to_take_action"] = agg.get("yet_to_take_action") or 0
+    else:
+        pkg.setdefault("review_required", 0)
+        pkg.setdefault("action_corrected", 0)
+        pkg.setdefault("action_incorrect_status", 0)
+        pkg.setdefault("action_not_applicable", 0)
+        pkg.setdefault("action_need_review", 0)
+        pkg.setdefault("action_review_completed", 0)
+        pkg.setdefault("action_out_of_scope", 0)
+        pkg.setdefault("action_others", 0)
+        pkg.setdefault("yet_to_take_action", 0)
+
+
 @router.get("/")
-def get_saved_packages(user_id: int = Depends(get_current_user_id)):
+def get_saved_packages(
+    user_id: int = Depends(get_current_user_id),
+    page: Optional[int] = None,
+    limit: Optional[int] = None,
+    search: Optional[str] = None,
+    from_date: Optional[str] = None,
+    to_date: Optional[str] = None,
+    sort_by: Optional[str] = None,
+    sort_dir: Optional[str] = None,
+    filters: Optional[str] = None,
+    include_filter_options: bool = False,
+):
     if not engine:
         raise HTTPException(status_code=500, detail="Database connection not initialized")
 
@@ -882,89 +1048,198 @@ def get_saved_packages(user_id: int = Depends(get_current_user_id)):
             if not user_row:
                 raise HTTPException(status_code=404, detail="User not found")
             role = user_row[0]
+            has_mode_col = _check_has_ingestion_mode_col(conn)
 
-            query = """
-            SELECT 
-                lp.*, 
-                u.username as uploaded_by, 
-                u.email as uploaded_email,
-                u.role as uploader_role,
-                COALESCE(fr.fr_valid, lp.final_valid) as final_valid,
-                COALESCE(fr.fr_invalid, lp.final_invalid) as final_invalid,
-                COALESCE(fr.fr_review_required, 0) as review_required,
-                COALESCE(act.action_corrected, 0) as action_corrected,
-                COALESCE(act.action_incorrect_status, 0) as action_incorrect_status,
-                COALESCE(act.action_not_applicable, 0) as action_not_applicable,
-                COALESCE(act.action_need_review, 0) as action_need_review,
-                COALESCE(act.action_review_completed, 0) as action_review_completed,
-                COALESCE(act.action_out_of_scope, 0) as action_out_of_scope,
-                COALESCE(act.action_others, 0) as action_others,
-                COALESCE(act.yet_to_take_action, 0) as yet_to_take_action
-            FROM loan_packages lp
-            LEFT JOIN users u ON lp.user_id = u.id
-            LEFT JOIN (
-                SELECT 
-                    package_id,
-                    SUM(CASE WHEN LOWER(LTRIM(RTRIM(final_result))) = 'valid' THEN 1 ELSE 0 END) as fr_valid,
-                    SUM(CASE WHEN LOWER(LTRIM(RTRIM(final_result))) = 'invalid' THEN 1 ELSE 0 END) as fr_invalid,
-                    SUM(CASE WHEN LOWER(LTRIM(RTRIM(final_result))) = 'review required' THEN 1 ELSE 0 END) as fr_review_required
-                FROM loan_package_records
-                GROUP BY package_id
-            ) fr ON lp.id = fr.package_id
-            LEFT JOIN (
-                SELECT 
-                    package_id,
-                    SUM(CASE WHEN LOWER(LTRIM(RTRIM(action))) = 'corrected' THEN 1 ELSE 0 END) as action_corrected,
-                    SUM(CASE WHEN LOWER(LTRIM(RTRIM(action))) = 'incorrect status' THEN 1 ELSE 0 END) as action_incorrect_status,
-                    SUM(CASE WHEN LOWER(LTRIM(RTRIM(action))) = 'not applicable' THEN 1 ELSE 0 END) as action_not_applicable,
-                    SUM(CASE WHEN LOWER(LTRIM(RTRIM(action))) = 'need review' THEN 1 ELSE 0 END) as action_need_review,
-                    SUM(CASE WHEN LOWER(LTRIM(RTRIM(action))) = 'review completed' THEN 1 ELSE 0 END) as action_review_completed,
-                    SUM(CASE WHEN LOWER(LTRIM(RTRIM(action))) = 'out of scope' THEN 1 ELSE 0 END) as action_out_of_scope,
-                    SUM(CASE WHEN LOWER(LTRIM(RTRIM(action))) = 'others' THEN 1 ELSE 0 END) as action_others,
-                    SUM(CASE 
-                        WHEN LOWER(LTRIM(RTRIM(final_result))) IN ('invalid', 'review required')
-                         AND (action IS NULL OR LTRIM(RTRIM(action)) = '' OR LOWER(LTRIM(RTRIM(action))) IN ('select', '-- select --', 'none'))
-                        THEN 1 ELSE 0 
-                    END) as yet_to_take_action
-                FROM loan_package_records
-                GROUP BY package_id
-            ) act ON lp.id = act.package_id
-            """
-            params = {}
+            # Base role / date / search WHERE clauses (only touch loan_packages + users)
+            base_clauses: List[str] = []
+            params: Dict[str, Any] = {}
+
             if is_super_admin(role):
                 pass
             elif is_admin_pre_underwriter(role):
-                query += " WHERE (lp.user_id = :user_id OR LOWER(LTRIM(RTRIM(u.role))) IN ('pre underwriter', 'pre underwrite'))"
+                base_clauses.append("(lp.user_id = :user_id OR LOWER(LTRIM(RTRIM(u.role))) IN ('pre underwriter', 'pre underwrite'))")
                 params["user_id"] = user_id
             elif is_admin_junior_underwriter(role):
-                query += " WHERE (lp.user_id = :user_id OR LOWER(LTRIM(RTRIM(u.role))) IN ('junior underwriter', 'junior underwrite'))"
+                base_clauses.append("(lp.user_id = :user_id OR LOWER(LTRIM(RTRIM(u.role))) IN ('junior underwriter', 'junior underwrite'))")
                 params["user_id"] = user_id
             else:
-                query += " WHERE lp.user_id = :user_id"
+                base_clauses.append("lp.user_id = :user_id")
                 params["user_id"] = user_id
-            query += " ORDER BY lp.uploaded_at DESC"
 
-            result = conn.execute(text(query), params).mappings().all()
-            packages = []
-            for row in result:
-                p = dict(row)
-                if p.get("uploaded_at"):
-                    p["uploaded_at"] = _format_utc_iso(p["uploaded_at"])
-                packages.append(p)
+            from_dt = _parse_utc_param(from_date)
+            if from_dt is not None:
+                base_clauses.append("lp.uploaded_at >= :from_dt")
+                params["from_dt"] = from_dt
 
-            has_mode_col = _check_has_ingestion_mode_col(conn)
+            to_dt = _parse_utc_param(to_date)
+            if to_dt is not None:
+                base_clauses.append("lp.uploaded_at <= :to_dt")
+                params["to_dt"] = to_dt
+
+            if search and search.strip():
+                params["search"] = f"%{search.strip()}%"
+                search_fields = [
+                    "lp.filename LIKE :search",
+                    "lp.loan_id LIKE :search",
+                    "u.username LIKE :search",
+                    "u.email LIKE :search",
+                ]
+                if has_mode_col:
+                    search_fields.append("lp.ingestion_mode LIKE :search")
+                base_clauses.append("(" + " OR ".join(search_fields) + ")")
+
+            parsed_filters: Dict[str, Any] = {}
+            if filters:
+                try:
+                    raw_f = json.loads(filters)
+                    if isinstance(raw_f, dict):
+                        parsed_filters = raw_f
+                except Exception:
+                    parsed_filters = {}
+
+            needs_agg_for_query = any(k in _AGG_FILTER_COLS for k in parsed_filters.keys()) or (
+                sort_by in _AGG_FILTER_COLS
+            )
+
+            sort_direction = "ASC" if (sort_dir or "").lower() == "asc" else "DESC"
+            if needs_agg_for_query:
+                all_col_map = {**_PKG_FILTER_COLS, **_AGG_FILTER_COLS, **_AGG_FINAL_COLS}
+            else:
+                all_col_map = _PKG_FILTER_COLS
+
+            filter_clauses = _build_column_filter_clauses(parsed_filters, all_col_map, params, has_mode_col)
+            all_clauses = base_clauses + filter_clauses
+            where_sql = (" WHERE " + " AND ".join(all_clauses)) if all_clauses else ""
+            base_where_sql = (" WHERE " + " AND ".join(base_clauses)) if base_clauses else ""
+
+            order_expr = all_col_map.get(sort_by) if sort_by else None
+            if sort_by == "uploaded_at" or not order_expr:
+                order_sql = f"ORDER BY lp.uploaded_at {sort_direction if order_expr else 'DESC'}, lp.id DESC"
+            else:
+                order_sql = f"ORDER BY {order_expr} {sort_direction}, lp.uploaded_at DESC"
+
+            is_paginated = page is not None and limit is not None and limit > 0
+            safe_page = max(1, page) if page is not None else 1
+            safe_limit = min(max(1, limit), 500) if limit is not None else 50
+
+            if is_paginated and not needs_agg_for_query:
+                # Fast path: count & paginate loan_packages only, then aggregate records ONLY for the page's IDs.
+                total = conn.execute(
+                    text(f"SELECT COUNT(*) FROM loan_packages lp LEFT JOIN users u ON lp.user_id = u.id {where_sql}"),
+                    params,
+                ).scalar() or 0
+
+                offset = (safe_page - 1) * safe_limit
+                page_params = {**params, "offset": offset, "limit": safe_limit}
+                rows = conn.execute(
+                    text(f"""
+                        SELECT
+                            lp.*,
+                            u.username AS uploaded_by,
+                            u.email AS uploaded_email,
+                            u.role AS uploader_role
+                        FROM loan_packages lp
+                        LEFT JOIN users u ON lp.user_id = u.id
+                        {where_sql}
+                        {order_sql}
+                        OFFSET :offset ROWS FETCH NEXT :limit ROWS ONLY
+                    """),
+                    page_params,
+                ).mappings().all()
+
+                packages = []
+                for row in rows:
+                    p = dict(row)
+                    if p.get("uploaded_at"):
+                        p["uploaded_at"] = _format_utc_iso(p["uploaded_at"])
+                    packages.append(p)
+
+                if packages:
+                    page_id_list = ",".join(str(int(p["id"])) for p in packages)
+                    agg_rows = conn.execute(
+                        text(f"{_AGG_RECORD_SELECT} WHERE package_id IN ({page_id_list}) GROUP BY package_id")
+                    ).mappings().all()
+                    agg_map = {r["package_id"]: dict(r) for r in agg_rows}
+                    for p in packages:
+                        _apply_agg_defaults(p, agg_map.get(p["id"]))
+            else:
+                # Single-pass aggregation path (used for unpaginated export or when sorting/filtering by record-level counts)
+                agg_subquery = f"""
+                    {_AGG_RECORD_SELECT}
+                    WHERE package_id IN (
+                        SELECT lp.id
+                        FROM loan_packages lp
+                        LEFT JOIN users u ON lp.user_id = u.id
+                        {base_where_sql}
+                    )
+                    GROUP BY package_id
+                """
+                select_cols = """
+                    lp.*,
+                    u.username AS uploaded_by,
+                    u.email AS uploaded_email,
+                    u.role AS uploader_role,
+                    COALESCE(agg.fr_valid, lp.final_valid) AS final_valid,
+                    COALESCE(agg.fr_invalid, lp.final_invalid) AS final_invalid,
+                    COALESCE(agg.fr_review_required, 0) AS review_required,
+                    COALESCE(agg.action_corrected, 0) AS action_corrected,
+                    COALESCE(agg.action_incorrect_status, 0) AS action_incorrect_status,
+                    COALESCE(agg.action_not_applicable, 0) AS action_not_applicable,
+                    COALESCE(agg.action_need_review, 0) AS action_need_review,
+                    COALESCE(agg.action_review_completed, 0) AS action_review_completed,
+                    COALESCE(agg.action_out_of_scope, 0) AS action_out_of_scope,
+                    COALESCE(agg.action_others, 0) AS action_others,
+                    COALESCE(agg.yet_to_take_action, 0) AS yet_to_take_action
+                """
+                from_join = f"""
+                    FROM loan_packages lp
+                    LEFT JOIN users u ON lp.user_id = u.id
+                    LEFT JOIN ({agg_subquery}) agg ON lp.id = agg.package_id
+                """
+
+                if is_paginated:
+                    total = conn.execute(
+                        text(f"SELECT COUNT(*) {from_join} {where_sql}"),
+                        params,
+                    ).scalar() or 0
+                    offset = (safe_page - 1) * safe_limit
+                    page_params = {**params, "offset": offset, "limit": safe_limit}
+                    rows = conn.execute(
+                        text(f"""
+                            SELECT {select_cols}
+                            {from_join}
+                            {where_sql}
+                            {order_sql}
+                            OFFSET :offset ROWS FETCH NEXT :limit ROWS ONLY
+                        """),
+                        page_params,
+                    ).mappings().all()
+                else:
+                    rows = conn.execute(
+                        text(f"SELECT {select_cols} {from_join} {where_sql} {order_sql}"),
+                        params,
+                    ).mappings().all()
+                    total = len(rows)
+
+                packages = []
+                for row in rows:
+                    p = dict(row)
+                    if p.get("uploaded_at"):
+                        p["uploaded_at"] = _format_utc_iso(p["uploaded_at"])
+                    packages.append(p)
+
             if not has_mode_col and packages:
                 pkg_ids = [p["id"] for p in packages if not p.get("ingestion_mode")]
                 if pkg_ids:
                     id_list = ",".join(str(int(pid)) for pid in pkg_ids)
                     sample_rows = conn.execute(
                         text(f"""
-                            SELECT package_id, raw_data 
-                            FROM loan_package_records 
+                            SELECT package_id, raw_data
+                            FROM loan_package_records WITH (NOLOCK)
                             WHERE id IN (
-                                SELECT MIN(id) 
-                                FROM loan_package_records 
-                                WHERE package_id IN ({id_list}) 
+                                SELECT MIN(id)
+                                FROM loan_package_records WITH (NOLOCK)
+                                WHERE package_id IN ({id_list})
                                 GROUP BY package_id
                             )
                         """)
@@ -982,7 +1257,51 @@ def get_saved_packages(user_id: int = Depends(get_current_user_id)):
                         if not p.get("ingestion_mode") and p["id"] in mode_map:
                             p["ingestion_mode"] = mode_map[p["id"]]
 
-        return {"status": "success", "packages": packages}
+            resp: Dict[str, Any] = {
+                "status": "success",
+                "packages": packages,
+                "total": total,
+            }
+            if is_paginated:
+                resp["page"] = safe_page
+                resp["limit"] = safe_limit
+
+            if include_filter_options:
+                role_only_clauses = base_clauses[:1] if (not is_super_admin(role)) else []
+                role_where = (" WHERE " + " AND ".join(role_only_clauses)) if role_only_clauses else ""
+                role_params = {"user_id": user_id} if role_only_clauses else {}
+                uploaders = conn.execute(
+                    text(f"""
+                        SELECT DISTINCT TOP 200 u.username
+                        FROM loan_packages lp
+                        LEFT JOIN users u ON lp.user_id = u.id
+                        {role_where}
+                        {"AND" if role_where else "WHERE"} u.username IS NOT NULL AND LTRIM(RTRIM(u.username)) <> ''
+                        ORDER BY u.username
+                    """),
+                    role_params,
+                ).scalars().all()
+                filter_opts: Dict[str, Any] = {
+                    "uploaded_by": list(uploaders),
+                    "ingestion_mode": ["Pre-Underwriter", "Junior-Underwriter"],
+                }
+                if has_mode_col:
+                    modes = conn.execute(
+                        text(f"""
+                            SELECT DISTINCT lp.ingestion_mode
+                            FROM loan_packages lp
+                            LEFT JOIN users u ON lp.user_id = u.id
+                            {role_where}
+                            {"AND" if role_where else "WHERE"} lp.ingestion_mode IS NOT NULL AND LTRIM(RTRIM(lp.ingestion_mode)) <> ''
+                            ORDER BY lp.ingestion_mode
+                        """),
+                        role_params,
+                    ).scalars().all()
+                    if modes:
+                        filter_opts["ingestion_mode"] = list(modes)
+                resp["filter_options"] = filter_opts
+
+        return resp
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
 

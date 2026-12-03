@@ -32,8 +32,23 @@ export const loanService = {
     return api.put(`/api/loans/${packageId}/records`, { records }, options);
   },
 
-  getPackages: async () => {
-    return api.get('/api/loans/');
+  getPackages: async (params = {}) => {
+    const query = new URLSearchParams();
+    if (params.page !== undefined && params.page !== null) query.set('page', String(params.page));
+    if (params.limit !== undefined && params.limit !== null) query.set('limit', String(params.limit));
+    if (params.search) query.set('search', params.search);
+    if (params.from_date) query.set('from_date', params.from_date);
+    if (params.to_date) query.set('to_date', params.to_date);
+    if (params.sort_by) query.set('sort_by', params.sort_by);
+    if (params.sort_dir) query.set('sort_dir', params.sort_dir);
+    if (params.filters && Object.keys(params.filters).length > 0) {
+      query.set('filters', JSON.stringify(params.filters));
+    }
+    if (params.include_filter_options) {
+      query.set('include_filter_options', 'true');
+    }
+    const qs = query.toString();
+    return api.get(qs ? `/api/loans/?${qs}` : '/api/loans/');
   },
 
   getPackageDetails: async (packageId) => {
