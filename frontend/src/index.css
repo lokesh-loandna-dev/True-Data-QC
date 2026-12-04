@@ -141,13 +141,21 @@ html, body {
   min-height: 100%;
   background-color: var(--bg-app);
   color: var(--text-primary);
+  transition: background-color 0.2s ease, color 0.2s ease;
 }
 
-html.theme-switching,
+/* Suppress per-element transition storms during theme switches */
 html.theme-switching *,
 html.theme-switching *::before,
 html.theme-switching *::after {
   transition: none !important;
+}
+
+/* Smooth GPU-composited cross-fade when switching themes */
+::view-transition-old(root),
+::view-transition-new(root) {
+  animation-duration: 0.2s;
+  animation-timing-function: ease-out;
 }
 
 * {

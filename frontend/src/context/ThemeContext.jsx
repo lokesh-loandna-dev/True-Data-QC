@@ -28,32 +28,44 @@ export const ThemeProvider = ({ children }) => {
   const isFirstRender = useRef(true);
   const rafRef = useRef(null);
 
-  const applyTheme = useCallback((currentTheme, disableTransitions = false) => {
+  const applyTheme = useCallback((currentTheme, animate = false) => {
     const root = document.documentElement;
-    if (disableTransitions) {
-      if (rafRef.current !== null) {
-        cancelAnimationFrame(rafRef.current);
+    const applyDomChanges = () => {
+      if (animate) {
+        if (rafRef.current !== null) {
+          cancelAnimationFrame(rafRef.current);
+        }
+        root.classList.add('theme-switching');
       }
-      root.classList.add('theme-switching');
-    }
 
-    if (currentTheme === 'dark') {
-      root.classList.add('dark');
-      root.setAttribute('data-theme', 'dark');
-      root.style.colorScheme = 'dark';
+      if (currentTheme === 'dark') {
+        root.classList.add('dark');
+        root.setAttribute('data-theme', 'dark');
+        root.style.colorScheme = 'dark';
+      } else {
+        root.classList.remove('dark');
+        root.setAttribute('data-theme', 'light');
+        root.style.colorScheme = 'light';
+      }
+
+      if (animate) {
+        // Flush style changes while per-element transitions are disabled
+        void root.offsetHeight;
+        rafRef.current = requestAnimationFrame(() => {
+          root.classList.remove('theme-switching');
+          rafRef.current = null;
+        });
+      }
+    };
+
+    const prefersReducedMotion =
+      typeof window !== 'undefined' &&
+      window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches;
+
+    if (animate && !prefersReducedMotion && typeof document.startViewTransition === 'function') {
+      document.startViewTransition(applyDomChanges);
     } else {
-      root.classList.remove('dark');
-      root.setAttribute('data-theme', 'light');
-      root.style.colorScheme = 'light';
-    }
-
-    if (disableTransitions) {
-      // Flush style changes while transitions are disabled so elements snap immediately
-      void root.offsetHeight;
-      rafRef.current = requestAnimationFrame(() => {
-        root.classList.remove('theme-switching');
-        rafRef.current = null;
-      });
+      applyDomChanges();
     }
   }, []);
 
