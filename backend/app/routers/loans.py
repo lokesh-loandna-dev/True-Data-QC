@@ -1433,7 +1433,7 @@ def get_all_package_ids(
                     FROM loan_packages lp WITH (NOLOCK)
                     LEFT JOIN users u ON lp.user_id = u.id
                     {where_sql}
-                    ORDER BY lp.id DESC
+                    ORDER BY lp.uploaded_at DESC, lp.id DESC
                 """),
                 params,
             ).fetchall()

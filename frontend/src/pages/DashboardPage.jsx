@@ -603,13 +603,15 @@ const DashboardPage = () => {
     return total;
   }, [selectedPackageIds, selectedPackageMeta, dateFilteredPackages]);
 
+  const MAX_BULK_SELECTION = 100;
+
   const isFiltered = Boolean(fromDate || toDate || searchTerm || Object.keys(columnFilters || {}).length > 0);
   const isAllPackagesSelected = useMemo(() => {
     if (selectedPackageIds.size === 0) return false;
     if (allPackagesCount !== null) {
-      return allPackagesCount > 0 && selectedPackageIds.size >= allPackagesCount;
+      return allPackagesCount > 0 && selectedPackageIds.size >= Math.min(allPackagesCount, MAX_BULK_SELECTION);
     }
-    return !isFiltered && totalCount > 0 && selectedPackageIds.size >= totalCount;
+    return !isFiltered && totalCount > 0 && selectedPackageIds.size >= Math.min(totalCount, MAX_BULK_SELECTION);
   }, [selectedPackageIds, allPackagesCount, isFiltered, totalCount]);
   const isSomePackagesSelected = !isAllPackagesSelected && selectedPackageIds.size > 0;
 
@@ -626,15 +628,19 @@ const DashboardPage = () => {
     try {
       const response = await loanService.getAllPackageIds();
       if (response.status === 'success' && Array.isArray(response.packages)) {
+        const packagesToSelect = response.packages.slice(0, MAX_BULK_SELECTION);
         const allIds = new Set();
         const meta = {};
-        for (const p of response.packages) {
+        for (const p of packagesToSelect) {
           allIds.add(p.id);
           meta[p.id] = Number(p.total_fields) || 0;
         }
         setSelectedPackageIds(allIds);
         setSelectedPackageMeta(meta);
         setAllPackagesCount(response.total ?? response.packages.length);
+        if (response.packages.length > MAX_BULK_SELECTION) {
+          notify.warning(`Maximum ${MAX_BULK_SELECTION} records can be selected at a time. Selected the first ${MAX_BULK_SELECTION} records.`);
+        }
       } else {
         notify.error('Failed to select all packages.');
       }
@@ -647,11 +653,16 @@ const DashboardPage = () => {
   }, [selectAllLoading, isAllPackagesSelected]);
 
   const handleToggleSelectRow = useCallback((pkgId, totalFields = 0) => {
+    if (!selectedPackageIds.has(pkgId) && selectedPackageIds.size >= MAX_BULK_SELECTION) {
+      notify.warning(`Maximum ${MAX_BULK_SELECTION} records can be selected at a time.`);
+      return;
+    }
     setSelectedPackageIds(prev => {
       const next = new Set(prev);
       if (next.has(pkgId)) {
         next.delete(pkgId);
       } else {
+        if (next.size >= MAX_BULK_SELECTION) return prev;
         next.add(pkgId);
       }
       return next;
@@ -660,12 +671,17 @@ const DashboardPage = () => {
       if (prev[pkgId] !== undefined) return prev;
       return { ...prev, [pkgId]: Number(totalFields) || 0 };
     });
-  }, []);
+  }, [selectedPackageIds]);
 
   // Perform bulk download via high-speed server-side streaming Excel export with inline percentage loader
   const handleBulkDownload = useCallback(async () => {
     if (selectedCount <= 1) {
       notify.warning('Please select more than one package for bulk download.');
+      return;
+    }
+
+    if (selectedCount > MAX_BULK_SELECTION) {
+      notify.warning(`Maximum ${MAX_BULK_SELECTION} records can be selected at a time.`);
       return;
     }
 

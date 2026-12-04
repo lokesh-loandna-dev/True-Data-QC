@@ -36,7 +36,7 @@ from app.routers.loans import (
 
 # Default configuration
 DEFAULT_SAMPLES_DIR = r"C:\Users\lsaravanan\Lokesh_ws\truedata_Samples"
-DEFAULT_USER_EMAIL = "lsaravanan@loandna.com"
+DEFAULT_USER_EMAIL = "nvasu@loandna.com"
 
 
 def natural_sort_key(s):
@@ -103,6 +103,25 @@ def prompt_for_super_admin_mode(cli_mode: str = None) -> str:
         if choice in ("2", "junior", "junior-underwrite", "junior underwriter"):
             return "Junior Underwriter"
         print("[x] Invalid choice. Please enter 1 (Pre Underwriter) or 2 (Junior Underwriter).")
+
+
+def prompt_for_repeat_count(cli_count: int = None, sample_count: int = 10) -> int:
+    """Resolve how many times to loop through the sample files."""
+    if cli_count is not None:
+        if cli_count < 1:
+            print(f"[!] Invalid --count '{cli_count}'. Must be a positive integer (>= 1).")
+            sys.exit(1)
+        return cli_count
+
+    while True:
+        entered = input(
+            f"\nHow many batches/records multiplier to ingest? (e.g., 3 = 3 x {sample_count} = {3 * sample_count} packages) [1]: "
+        ).strip()
+        if entered == "":
+            return 1
+        if entered.isdigit() and int(entered) >= 1:
+            return int(entered)
+        print("[x] Invalid input. Please enter a positive integer (e.g., 1, 2, 3).")
 
 
 def generate_past_timestamps(count: int, base_time: datetime = None):
@@ -441,6 +460,12 @@ def main():
         action="store_true",
         help="Clear existing loan packages before ingesting new sample data"
     )
+    parser.add_argument(
+        "--count",
+        type=int,
+        default=None,
+        help="Number of times to loop through all sample files (e.g., 3 means 3 x 10 = 30 packages; prompts if omitted)"
+    )
 
 
     args = parser.parse_args()
@@ -495,34 +520,43 @@ def main():
 
     print(f"\n[+] Found {len(excel_files)} Excel file(s) in: {samples_dir}")
 
-    # 4. Generate past timestamps
-    timestamps = generate_past_timestamps(len(excel_files))
+    # 4. Ask how many batches/loops to ingest
+    repeat_count = prompt_for_repeat_count(args.count, len(excel_files))
+    ingestion_queue = [
+        (loop_idx, f_path)
+        for loop_idx in range(1, repeat_count + 1)
+        for f_path in excel_files
+    ]
+    print(f"[+] Ingestion Plan: {repeat_count} batch(es) x {len(excel_files)} sample(s) = {len(ingestion_queue)} total package(s)")
+
+    # 5. Generate past timestamps
+    timestamps = generate_past_timestamps(len(ingestion_queue))
 
     print("\n[+] Planned Ingestion Timeline (Past Dates Only):")
     print("-" * 80)
-    for i, (f, (ts, label)) in enumerate(zip(excel_files, timestamps), start=1):
-        print(f" {i:2d}. {f.name:<20} -> {ts.strftime('%Y-%m-%d %H:%M:%S')} ({label})")
+    for i, ((loop_idx, f), (ts, label)) in enumerate(zip(ingestion_queue, timestamps), start=1):
+        print(f" {i:3d}. [Batch {loop_idx}/{repeat_count}] {f.name:<20} -> {ts.strftime('%Y-%m-%d %H:%M:%S')} ({label})")
     print("-" * 80)
 
-    # 5. Ingest each file
-    print(f"\n[+] Ingesting {len(excel_files)} loan package(s) into database...")
+    # 6. Ingest each file in loop
+    print(f"\n[+] Ingesting {len(ingestion_queue)} loan package(s) into database...")
     ingested_summary = []
 
     with engine.connect() as conn:
-        for idx, (f_path, (ts, label)) in enumerate(zip(excel_files, timestamps), start=1):
-            print(f"\n[{idx}/{len(excel_files)}] Processing: {f_path.name}...")
+        for idx, ((loop_idx, f_path), (ts, label)) in enumerate(zip(ingestion_queue, timestamps), start=1):
+            print(f"\n[{idx}/{len(ingestion_queue)}] (Batch {loop_idx}/{repeat_count}) Processing: {f_path.name}...")
             try:
                 res = process_and_ingest_excel(f_path, ts, target_user["id"], conn, ingestion_mode=selected_mode)
                 conn.commit()
-                ingested_summary.append({**res, "label": label})
+                ingested_summary.append({**res, "label": label, "batch": loop_idx})
                 print(f"    [OK] Package ID: {res['package_id']} | Loan ID: {res['loan_id']} | Date: {ts} | Fields: {res['total_fields']}")
             except Exception as e:
                 conn.rollback()
                 print(f"    [ERROR] Failed to ingest {f_path.name}: {e}")
 
-    # 6. Final report
+    # 7. Final report
     print("\n" + "=" * 80)
-    print(f" INGESTION COMPLETE: {len(ingested_summary)} / {len(excel_files)} PACKAGES INGESTED")
+    print(f" INGESTION COMPLETE: {len(ingested_summary)} / {len(ingestion_queue)} PACKAGES INGESTED")
     print(f" Ingested User: {target_user['username']} ({target_user['email']})")
     if selected_mode:
         print(f" Ingestion Mode: {selected_mode}")
