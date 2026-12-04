@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useState, useEffect, useCallback } from 'react';
+import React, { createContext, useContext, useState, useEffect, useCallback, useMemo, useRef } from 'react';
 
 const STORAGE_KEYS = ['ops_qc_theme', 'apex_theme'];
 
@@ -25,8 +25,18 @@ export const ThemeProvider = ({ children }) => {
     return 'light';
   });
 
-  const applyTheme = useCallback((currentTheme) => {
+  const isFirstRender = useRef(true);
+  const rafRef = useRef(null);
+
+  const applyTheme = useCallback((currentTheme, disableTransitions = false) => {
     const root = document.documentElement;
+    if (disableTransitions) {
+      if (rafRef.current !== null) {
+        cancelAnimationFrame(rafRef.current);
+      }
+      root.classList.add('theme-switching');
+    }
+
     if (currentTheme === 'dark') {
       root.classList.add('dark');
       root.setAttribute('data-theme', 'dark');
@@ -36,16 +46,36 @@ export const ThemeProvider = ({ children }) => {
       root.setAttribute('data-theme', 'light');
       root.style.colorScheme = 'light';
     }
+
+    if (disableTransitions) {
+      // Flush style changes while transitions are disabled so elements snap immediately
+      void root.offsetHeight;
+      rafRef.current = requestAnimationFrame(() => {
+        root.classList.remove('theme-switching');
+        rafRef.current = null;
+      });
+    }
   }, []);
 
   useEffect(() => {
-    applyTheme(theme);
+    const shouldDisableTransitions = !isFirstRender.current;
+    isFirstRender.current = false;
+    applyTheme(theme, shouldDisableTransitions);
     try {
       STORAGE_KEYS.forEach((key) => localStorage.setItem(key, theme));
     } catch {
       // Ignore localStorage errors
     }
   }, [theme, applyTheme]);
+
+  useEffect(() => {
+    return () => {
+      if (rafRef.current !== null) {
+        cancelAnimationFrame(rafRef.current);
+      }
+      document.documentElement.classList.remove('theme-switching');
+    };
+  }, []);
 
   const toggleTheme = useCallback(() => {
     setThemeState((prev) => (prev === 'dark' ? 'light' : 'dark'));
@@ -57,12 +87,15 @@ export const ThemeProvider = ({ children }) => {
     }
   }, []);
 
-  const value = {
-    theme,
-    isDark: theme === 'dark',
-    toggleTheme,
-    setTheme,
-  };
+  const value = useMemo(
+    () => ({
+      theme,
+      isDark: theme === 'dark',
+      toggleTheme,
+      setTheme,
+    }),
+    [theme, toggleTheme, setTheme]
+  );
 
   return <ThemeContext.Provider value={value}>{children}</ThemeContext.Provider>;
 };

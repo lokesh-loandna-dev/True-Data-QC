@@ -2,8 +2,7 @@ import { lazy, Suspense } from 'react';
 import { BrowserRouter as Router, Routes, Route, Navigate } from 'react-router-dom';
 import { Toaster } from 'react-hot-toast';
 import { AuthProvider } from './context/AuthContext';
-import { ThemeProvider, useTheme } from './context/ThemeContext';
-import { AntdThemeBridge } from './utils/antdTheme';
+import { ThemeProvider } from './context/ThemeContext';
 import ProtectedRoute from './components/ProtectedRoute';
 import { PageSkeleton } from './components/SkeletonLoader';
 import SessionTimeoutHandler from './components/SessionTimeoutHandler';
@@ -19,26 +18,26 @@ const UploadPage = lazy(() => import('./pages/UploadPage'));
 const ProhancePage = lazy(() => import('./pages/ProhancePage'));
 const PackageAuditPage = lazy(() => import('./pages/PackageAuditPage'));
 
-const AppRoutes = () => {
-  const { isDark } = useTheme();
+const TOAST_OPTIONS = {
+  duration: 4000,
+  style: {
+    fontFamily: 'inherit',
+    backgroundColor: 'var(--bg-surface)',
+    color: 'var(--text-primary)',
+    border: '1px solid var(--border)',
+    borderRadius: '12px',
+    boxShadow: '0 10px 15px -3px rgba(0, 0, 0, 0.2), 0 4px 6px -2px rgba(0, 0, 0, 0.1)',
+  },
+};
 
+const AppRoutes = () => {
   return (
-    <AntdThemeBridge isDark={isDark}>
+    <>
       <Toaster
         position="bottom-right"
         reverseOrder={false}
         gutter={8}
-        toastOptions={{
-          duration: 4000,
-          style: {
-            fontFamily: 'inherit',
-            backgroundColor: 'var(--bg-surface)',
-            color: 'var(--text-primary)',
-            border: '1px solid var(--border)',
-            borderRadius: '12px',
-            boxShadow: '0 10px 15px -3px rgba(0, 0, 0, 0.2), 0 4px 6px -2px rgba(0, 0, 0, 0.1)',
-          },
-        }}
+        toastOptions={TOAST_OPTIONS}
       />
       <Router>
         <SessionTimeoutHandler />
@@ -111,7 +110,7 @@ const AppRoutes = () => {
           </Routes>
         </Suspense>
       </Router>
-    </AntdThemeBridge>
+    </>
   );
 };
 
