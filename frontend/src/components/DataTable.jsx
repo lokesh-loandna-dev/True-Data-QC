@@ -632,9 +632,14 @@ export const DataTable = ({
       : defaultItemsPerPage;
   });
 
-  // Persist table filter, search, sort, and pagination state to sessionStorage
+  // Persist table filter, search, sort, and pagination state to sessionStorage (skip redundant initial mount write)
+  const isFirstPersistRef = useRef(true);
   useEffect(() => {
     if (!persistKey) return;
+    if (isFirstPersistRef.current) {
+      isFirstPersistRef.current = false;
+      return;
+    }
     savePersistedTableState(persistKey, {
       searchTerm,
       columnFilters,
@@ -729,17 +734,21 @@ export const DataTable = ({
     setDragOverSide(null);
   };
 
-  useLayoutEffect(() => {
-    if (!tableContainerRef.current) return;
+  useEffect(() => {
+    const el = tableContainerRef.current;
+    if (!el) return;
     const updateWidth = () => {
       if (tableContainerRef.current) {
         setContainerWidth(tableContainerRef.current.clientWidth);
       }
     };
-    updateWidth();
+    const rafId = requestAnimationFrame(updateWidth);
     const ro = new ResizeObserver(updateWidth);
-    ro.observe(tableContainerRef.current);
-    return () => ro.disconnect();
+    ro.observe(el);
+    return () => {
+      cancelAnimationFrame(rafId);
+      ro.disconnect();
+    };
   }, []);
 
   const currentExpandedKeys = useMemo(() => {
@@ -1592,19 +1601,21 @@ export const DataTable = ({
                               )}
                             </button>
 
-                            {/* Filter Modal Popover */}
-                            <ColumnFilterModal
-                              col={col}
-                              columnKey={key}
-                              currentValue={currentValue}
-                              options={options}
-                              onChange={(val) => handleColumnFilterChange(key, val)}
-                              onClear={() => handleClearColumnFilter(key)}
-                              isOpen={activeModalKey === key}
-                              onClose={() => setActiveModalKey(null)}
-                              isLastColumn={index >= columns.length - 2}
-                              triggerRef={{ current: filterBtnRefs.current[key] }}
-                            />
+                            {/* Filter Modal Popover (only mounted when open to keep table mount fast) */}
+                            {activeModalKey === key && (
+                              <ColumnFilterModal
+                                col={col}
+                                columnKey={key}
+                                currentValue={currentValue}
+                                options={options}
+                                onChange={(val) => handleColumnFilterChange(key, val)}
+                                onClear={() => handleClearColumnFilter(key)}
+                                isOpen={true}
+                                onClose={() => setActiveModalKey(null)}
+                                isLastColumn={index >= columns.length - 2}
+                                triggerRef={{ current: filterBtnRefs.current[key] }}
+                              />
+                            )}
                           </div>
                         )}
                       </div>

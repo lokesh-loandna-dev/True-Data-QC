@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 
 const TABLE_STATE_PREFIX = 'ops_qc_table_state:';
 
@@ -90,8 +90,13 @@ export const useSessionStorageState = (key, defaultValue) => {
     return saved;
   });
 
+  const isFirstWriteRef = useRef(true);
   useEffect(() => {
     if (!key) return;
+    if (isFirstWriteRef.current) {
+      isFirstWriteRef.current = false;
+      return;
+    }
     savePersistedTableState(key, state);
   }, [key, state]);
 

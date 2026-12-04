@@ -967,6 +967,30 @@ def _build_numeric_clause(expr: str, fval: dict, prefix: str, params: dict) -> O
     return None
 
 
+def _mode_expr(has_mode_col: bool) -> str:
+    if has_mode_col:
+        return (
+            "CASE WHEN LOWER(COALESCE(lp.ingestion_mode, '')) LIKE '%junior%' "
+            "OR LOWER(COALESCE(u.role, '')) LIKE '%junior%' "
+            "THEN 'Junior-UW' ELSE 'Pre-UW' END"
+        )
+    raw_mode_subquery = (
+        "(SELECT TOP 1 CASE WHEN ISJSON(r.raw_data) = 1 "
+        "THEN JSON_VALUE(r.raw_data, '$.ingestion_mode') ELSE NULL END "
+        "FROM loan_package_records r WITH (NOLOCK) "
+        "WHERE r.package_id = lp.id ORDER BY r.id ASC)"
+    )
+    return (
+        f"CASE WHEN LOWER(COALESCE({raw_mode_subquery}, '')) LIKE '%junior%' "
+        "OR LOWER(COALESCE(u.role, '')) LIKE '%junior%' "
+        "THEN 'Junior-UW' ELSE 'Pre-UW' END"
+    )
+
+
+def _normalize_mode_filter_value(val: str) -> str:
+    return "Junior-UW" if "junior" in val.lower() else "Pre-UW"
+
+
 def _build_column_filter_clauses(
     parsed_filters: dict,
     col_map: dict,
@@ -977,8 +1001,6 @@ def _build_column_filter_clauses(
     clauses: List[str] = []
     pkg_clauses: List[str] = []
     for idx, (col_key, fval) in enumerate(parsed_filters.items()):
-        if col_key == "ingestion_mode" and not has_mode_col:
-            continue
         expr = col_map.get(col_key)
         if not expr or fval is None:
             continue
@@ -988,6 +1010,8 @@ def _build_column_filter_clauses(
             built = _build_numeric_clause(expr, fval, prefix, params)
         elif isinstance(fval, list) and len(fval) > 0:
             clean_vals = [str(v).strip() for v in fval if v is not None and str(v).strip() != ""]
+            if col_key == "ingestion_mode" and clean_vals:
+                clean_vals = list(dict.fromkeys(_normalize_mode_filter_value(v) for v in clean_vals))
             if clean_vals:
                 placeholders = []
                 for vi, v in enumerate(clean_vals):
@@ -1078,6 +1102,7 @@ def _query_saved_packages(
             "lp.loan_id LIKE :search",
             "u.username LIKE :search",
             "u.email LIKE :search",
+            f"{_mode_expr(has_mode_col)} LIKE :search",
         ]
         if has_mode_col:
             search_fields.append("lp.ingestion_mode LIKE :search")
@@ -1096,13 +1121,14 @@ def _query_saved_packages(
         sort_by in _AGG_FILTER_COLS
     )
 
+    pkg_filter_cols = {**_PKG_FILTER_COLS, "ingestion_mode": _mode_expr(has_mode_col)}
     sort_direction = "ASC" if (sort_dir or "").lower() == "asc" else "DESC"
     if needs_agg_for_query:
-        all_col_map = {**_PKG_FILTER_COLS, **_AGG_FILTER_COLS, **_AGG_FINAL_COLS}
+        all_col_map = {**pkg_filter_cols, **_AGG_FILTER_COLS, **_AGG_FINAL_COLS}
     else:
-        all_col_map = _PKG_FILTER_COLS
+        all_col_map = pkg_filter_cols
 
-    pkg_only_keys = set(_PKG_FILTER_COLS.keys()) - set(_AGG_FINAL_COLS.keys())
+    pkg_only_keys = set(pkg_filter_cols.keys()) - set(_AGG_FINAL_COLS.keys())
     filter_clauses, pkg_only_filter_clauses = _build_column_filter_clauses(
         parsed_filters, all_col_map, params, has_mode_col, pkg_only_keys=pkg_only_keys
     )
@@ -1341,24 +1367,21 @@ def get_saved_packages(
                     """),
                     role_params,
                 ).scalars().all()
+                mode_expr = _mode_expr(has_mode_col)
+                modes = conn.execute(
+                    text(f"""
+                        SELECT DISTINCT {mode_expr} AS mode_val
+                        FROM loan_packages lp
+                        LEFT JOIN users u ON lp.user_id = u.id
+                        {role_where}
+                        ORDER BY mode_val
+                    """),
+                    role_params,
+                ).scalars().all()
                 filter_opts: Dict[str, Any] = {
                     "uploaded_by": list(uploaders),
-                    "ingestion_mode": ["Pre-Underwriter", "Junior-Underwriter"],
+                    "ingestion_mode": list(modes) if modes else ["Junior-UW", "Pre-UW"],
                 }
-                if has_mode_col:
-                    modes = conn.execute(
-                        text(f"""
-                            SELECT DISTINCT lp.ingestion_mode
-                            FROM loan_packages lp
-                            LEFT JOIN users u ON lp.user_id = u.id
-                            {role_where}
-                            {"AND" if role_where else "WHERE"} lp.ingestion_mode IS NOT NULL AND LTRIM(RTRIM(lp.ingestion_mode)) <> ''
-                            ORDER BY lp.ingestion_mode
-                        """),
-                        role_params,
-                    ).scalars().all()
-                    if modes:
-                        filter_opts["ingestion_mode"] = list(modes)
                 resp["filter_options"] = filter_opts
 
         return resp

@@ -1,6 +1,5 @@
 import React, { useState, useEffect, useMemo, useCallback } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
-import Header from '../layout/Header';
 import { DataTable } from '../components/DataTable';
 import { loanService } from '../services/loanService';
 import { ModalSkeleton } from '../components/SkeletonLoader';
@@ -696,8 +695,6 @@ const PackageAuditPage = () => {
 
   return (
     <div className="h-[100dvh] flex flex-col bg-[var(--bg-app)] text-[var(--text-primary)] overflow-hidden pt-[60px] transition-colors duration-200">
-      <Header />
-
       {/* Main Page Container */}
       <div className="flex-1 flex flex-col min-h-0 overflow-hidden">
         {/* Top Control Bar */}
@@ -1064,7 +1061,7 @@ const PackageAuditPage = () => {
               <button
                 type="button"
                 onClick={() => setActiveSheet('results')}
-                className={`flex-1 sm:flex-none px-3 sm:px-5 h-[34px] flex items-center justify-center gap-1.5 sm:gap-2 text-xs font-bold transition-all rounded-t-lg cursor-pointer ${
+                className={`flex-1 sm:flex-none px-3 sm:px-5 h-[34px] flex items-center justify-center gap-1.5 sm:gap-2 text-xs font-bold transition-colors duration-150 rounded-t-lg cursor-pointer ${
                   activeSheet === 'results'
                     ? 'bg-[var(--bg-surface)] text-[var(--text-primary)] border-t-2 border-t-[var(--primary)] border-x border-[var(--border)] shadow-xs'
                     : 'bg-transparent text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-elevated)]'
@@ -1079,7 +1076,7 @@ const PackageAuditPage = () => {
               <button
                 type="button"
                 onClick={() => setActiveSheet('summary')}
-                className={`flex-1 sm:flex-none px-3 sm:px-5 h-[34px] flex items-center justify-center gap-1.5 sm:gap-2 text-xs font-bold transition-all rounded-t-lg cursor-pointer ${
+                className={`flex-1 sm:flex-none px-3 sm:px-5 h-[34px] flex items-center justify-center gap-1.5 sm:gap-2 text-xs font-bold transition-colors duration-150 rounded-t-lg cursor-pointer ${
                   activeSheet === 'summary'
                     ? 'bg-[var(--bg-surface)] text-[var(--text-primary)] border-t-2 border-t-[var(--primary)] border-x border-[var(--border)] shadow-xs'
                     : 'bg-transparent text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-elevated)]'

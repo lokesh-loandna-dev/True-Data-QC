@@ -1,6 +1,5 @@
 import { useAuth } from '../hooks/useAuth';
 import { Navigate } from 'react-router-dom';
-import Header from '../layout/Header';
 import { ProhanceTable } from '../features/prohance/components/ProhanceTable';
 
 const ProhancePage = () => {
@@ -25,7 +24,6 @@ const ProhancePage = () => {
 
   return (
     <div className="min-h-[100dvh] flex flex-col bg-[var(--bg-app)] text-[var(--text-primary)] pt-[60px] pb-6 transition-colors duration-200">
-      <Header />
       <main className="flex-1 max-w-7xl w-full mx-auto px-3 sm:px-6 lg:px-8 py-3.5 sm:py-4">
         {/* Main Content: Dashboard table with S.No, File Name, Upload Date, Time, User Name */}
         <div className="w-full">

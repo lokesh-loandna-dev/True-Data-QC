@@ -1,5 +1,4 @@
 import { useState, useRef, useMemo, useEffect, useCallback } from 'react';
-import Header from '../layout/Header';
 import { loanService } from '../services/loanService';
 import { notify } from '../utils/toast';
 import { UploadSkeleton } from '../components/SkeletonLoader';
@@ -472,8 +471,6 @@ const UploadPage = () => {
 
   return (
     <div className="min-h-[100dvh] bg-[var(--bg-app)] text-[var(--text-primary)] flex flex-col pt-[60px] transition-colors duration-200">
-      <Header />
-
       <main className="flex-1 max-w-4xl mx-auto w-full px-3 sm:px-6 lg:px-8 py-5 sm:py-8">
         {/* Page Header Bar */}
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-6 pb-4 border-b border-[var(--border)]">

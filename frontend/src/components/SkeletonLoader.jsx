@@ -160,6 +160,43 @@ export const UploadSkeleton = () => {
 };
 
 /**
+ * PageContentSkeleton renders only the main content loading layout inside the persistent Header shell
+ */
+export const PageContentSkeleton = () => {
+  return (
+    <div className="h-[100dvh] flex flex-col bg-[var(--bg-app)] overflow-hidden pt-[60px]">
+      <main className="flex-1 flex flex-col min-h-0 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-6 space-y-4">
+        <div className="flex justify-between items-center flex-shrink-0">
+          <div className="space-y-1.5">
+            <Skeleton width="w-48" height="h-7" rounded="rounded-lg" />
+            <Skeleton width="w-72" height="h-4" />
+          </div>
+          <div className="flex gap-2">
+            <Skeleton width="w-24" height="h-9" rounded="rounded-xl" />
+            <Skeleton width="w-32" height="h-9" rounded="rounded-xl" />
+          </div>
+        </div>
+
+        <div className="flex-1 min-h-0 bg-[var(--bg-surface)] rounded-2xl border border-[var(--border)] p-4 shadow-sm flex flex-col space-y-3">
+          <div className="flex justify-between items-center pb-2 border-b border-[var(--border)]">
+            <Skeleton width="w-64" height="h-9" rounded="rounded-xl" />
+            <div className="flex gap-2">
+              <Skeleton width="w-20" height="h-8" rounded="rounded-lg" />
+              <Skeleton width="w-20" height="h-8" rounded="rounded-lg" />
+            </div>
+          </div>
+          <div className="flex-1 space-y-2 pt-2">
+            {Array.from({ length: 6 }).map((_, i) => (
+              <Skeleton key={`content-skel-line-${i}`} width="w-full" height="h-10" rounded="rounded-lg" />
+            ))}
+          </div>
+        </div>
+      </main>
+    </div>
+  );
+};
+
+/**
  * PageSkeleton renders full page loading layout when initializing session or auth state
  */
 export const PageSkeleton = () => {

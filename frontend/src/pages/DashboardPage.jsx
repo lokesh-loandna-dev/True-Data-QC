@@ -2,13 +2,18 @@ import { useState, useEffect, useMemo, useCallback } from 'react';
 import { useNavigate, Link } from 'react-router-dom';
 import { encodePackageId } from '../utils/routeCipher';
 import { useAuth } from '../hooks/useAuth';
-import Header from '../layout/Header';
 import { loanService } from '../services/loanService';
 import { DataTable } from '../components/DataTable';
 import Tooltip from '../components/Tooltip';
 import { notify } from '../utils/toast';
 import { exportToExcel } from '../utils/excelExport';
 import { useSessionStorageState } from '../utils/tablePersistence';
+import {
+  getUserCacheKey,
+  getDashboardCache,
+  setDashboardCache,
+  dedupeRequest,
+} from '../utils/tabDataCache';
 
 
 /** Safely parse dates, ensuring UTC timestamps without a timezone suffix are treated as UTC */
@@ -178,16 +183,18 @@ const PackageDetailedRowView = ({
 const DashboardPage = () => {
   const { user } = useAuth();
   const navigate = useNavigate();
-  const [packages, setPackages] = useState([]);
-  const [totalCount, setTotalCount] = useState(0);
+  const cacheUserKey = getUserCacheKey(user);
+  const initialCache = getDashboardCache(cacheUserKey);
+  const [packages, setPackages] = useState(() => initialCache?.packages || []);
+  const [totalCount, setTotalCount] = useState(() => initialCache?.totalCount || 0);
   const [page, setPage] = useSessionStorageState('dashboard_packages:page', 1);
   const [limit, setLimit] = useSessionStorageState('dashboard_packages:limit', 10);
   const [searchTerm, setSearchTerm] = useSessionStorageState('dashboard_packages:searchTerm', '');
   const [sortConfig, setSortConfig] = useSessionStorageState('dashboard_packages:sortConfig', { key: 'uploaded_at', direction: 'desc' });
   const [columnFilters, setColumnFilters] = useSessionStorageState('dashboard_packages:columnFilters', {});
-  const [serverFilterOptions, setServerFilterOptions] = useState({});
+  const [serverFilterOptions, setServerFilterOptions] = useState(() => initialCache?.serverFilterOptions || {});
   const [exportLoading, setExportLoading] = useState(false);
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(() => !initialCache);
   const [error, setError] = useState('');
   const [rowExportLoadingId, setRowExportLoadingId] = useState(null);
 
@@ -257,18 +264,26 @@ const DashboardPage = () => {
   }, [page, limit, searchTerm, fromDate, toDate, sortConfig, columnFilters, getUtcDateBounds]);
 
   const fetchPackages = useCallback(async () => {
-    setLoading(true);
+    const cached = getDashboardCache(cacheUserKey);
+    if (!cached) setLoading(true);
     setError('');
     try {
-      const response = await loanService.getPackages(
-        buildQueryParams({ include_filter_options: Object.keys(serverFilterOptions).length === 0 })
-      );
+      const params = buildQueryParams({ include_filter_options: Object.keys(serverFilterOptions).length === 0 });
+      const response = await loanService.getPackages(params);
       if (response.status === 'success') {
-        setPackages(response.packages || []);
-        setTotalCount(response.total ?? (response.packages ? response.packages.length : 0));
+        const nextPackages = response.packages || [];
+        const nextTotal = response.total ?? nextPackages.length;
+        const nextFilterOptions = response.filter_options || serverFilterOptions;
+        setPackages(nextPackages);
+        setTotalCount(nextTotal);
         if (response.filter_options) {
           setServerFilterOptions(response.filter_options);
         }
+        setDashboardCache(cacheUserKey, {
+          packages: nextPackages,
+          totalCount: nextTotal,
+          serverFilterOptions: nextFilterOptions,
+        });
       } else {
         setError('Failed to fetch saved packages.');
       }
@@ -277,25 +292,32 @@ const DashboardPage = () => {
     } finally {
       setLoading(false);
     }
-  }, [buildQueryParams, serverFilterOptions]);
+  }, [buildQueryParams, serverFilterOptions, cacheUserKey]);
 
   useEffect(() => {
     let active = true;
-    const controller = new AbortController();
-    setLoading(true);
-    setError('');
-    loanService.getPackages(
-      buildQueryParams({ include_filter_options: Object.keys(serverFilterOptions).length === 0 }),
-      { signal: controller.signal }
-    )
+    const cached = getDashboardCache(cacheUserKey);
+    const currentFilterOptions = cached?.serverFilterOptions || serverFilterOptions;
+    const params = buildQueryParams({ include_filter_options: Object.keys(currentFilterOptions).length === 0 });
+    const reqKey = `dashboard:${cacheUserKey}:${JSON.stringify(params)}`;
+    dedupeRequest(reqKey, () => loanService.getPackages(params))
       .then(response => {
         if (active) {
           if (response.status === 'success') {
-            setPackages(response.packages || []);
-            setTotalCount(response.total ?? (response.packages ? response.packages.length : 0));
+            const nextPackages = response.packages || [];
+            const nextTotal = response.total ?? nextPackages.length;
+            const nextFilterOptions = response.filter_options || currentFilterOptions;
+            setError('');
+            setPackages(nextPackages);
+            setTotalCount(nextTotal);
             if (response.filter_options) {
               setServerFilterOptions(response.filter_options);
             }
+            setDashboardCache(cacheUserKey, {
+              packages: nextPackages,
+              totalCount: nextTotal,
+              serverFilterOptions: nextFilterOptions,
+            });
           } else {
             setError('Failed to fetch saved packages.');
           }
@@ -313,9 +335,8 @@ const DashboardPage = () => {
       });
     return () => {
       active = false;
-      controller.abort();
     };
-  }, [buildQueryParams]);
+  }, [buildQueryParams, cacheUserKey]);
 
   const handlePageChange = useCallback((newPage) => {
     setPage(newPage);
@@ -1365,8 +1386,6 @@ const DashboardPage = () => {
 
   return (
     <div className="h-[100dvh] flex flex-col bg-[var(--bg-app)] text-[var(--text-primary)] overflow-hidden pt-[60px] transition-colors duration-200">
-      <Header />
-
       <main className="flex-1 flex flex-col min-h-0 max-w-7xl mx-auto w-full px-3 sm:px-6 lg:px-8 py-3.5 sm:py-6">
         {/* Dashboard Main Area / Saved Packages DataTable */}
         <div className="flex-1 flex flex-col min-h-0 overflow-hidden">

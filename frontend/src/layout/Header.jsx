@@ -1,9 +1,23 @@
-import { useState, useRef, useEffect } from 'react';
+import { useState, useRef, useEffect, useLayoutEffect, useCallback, useMemo } from 'react';
 import { useAuth } from '../hooks/useAuth';
 import { useTheme } from '../context/ThemeContext';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import logoDark from '../assets/loandna_logo_dark.png';
 import logoLight from '../assets/loandna_logo_light.png';
+import { prefetchRoute } from '../routes/routeLoaders';
+import { prefetchTabData } from '../utils/tabDataCache';
+
+const isAnyAdmin = (role) => {
+  const lower = (role || '').trim().toLowerCase();
+  return (
+    lower === 'super admin' ||
+    lower === 'super_admin' ||
+    lower === 'admin' ||
+    (lower.includes('admin') && lower.includes('pre')) ||
+    (lower.includes('admin') && lower.includes('junior')) ||
+    lower.includes('admin')
+  );
+};
 
 const Header = () => {
   const { user, logout } = useAuth();
@@ -13,6 +27,13 @@ const Header = () => {
   const [isDropdownOpen, setIsDropdownOpen] = useState(false);
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
   const dropdownRef = useRef(null);
+  const navRef = useRef(null);
+  const tabRefs = useRef(new Map());
+  const hasMeasuredIndicator = useRef(false);
+  const [pendingNav, setPendingNav] = useState(null);
+  const [indicatorStyle, setIndicatorStyle] = useState({ left: 0, width: 0, visible: false, animate: false });
+
+  const effectivePath = pendingNav && pendingNav.from === location.pathname ? pendingNav.to : location.pathname;
 
   // Close desktop dropdown when clicking outside
   useEffect(() => {
@@ -51,21 +72,6 @@ const Header = () => {
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, []);
 
-  const isAnyAdmin = (role) => {
-    const lower = (role || '').trim().toLowerCase();
-    return (
-      lower === 'super admin' ||
-      lower === 'super_admin' ||
-      lower === 'admin' ||
-      (lower.includes('admin') && lower.includes('pre')) ||
-      (lower.includes('admin') && lower.includes('junior')) ||
-      lower.includes('admin')
-    );
-  };
-
-  const canAccessUserManagement = (role) => isAnyAdmin(role);
-  const canAccessProhance = (role) => isAnyAdmin(role);
-
   const formatRole = (role) => {
     if (!role || role === '--selected--') return 'User';
     const lower = role.toLowerCase();
@@ -77,59 +83,108 @@ const Header = () => {
     return role;
   };
 
-  const navLinks = [
-    {
-      name: 'Dashboard',
-      path: '/dashboard',
-      icon: (
-        <svg className="w-5 h-5 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.8} d="M3 12l2-2m0 0l7-7 7 7M5 10v10a1 1 0 001 1h3m10-11l2 2m-2-2v10a1 1 0 01-1 1h-3m-6 0a1 1 0 001-1v-4a1 1 0 011-1h2a1 1 0 011 1v4a1 1 0 001 1m-6 0h6" />
-        </svg>
-      ),
-    },
-    {
-      name: 'Ingest Data',
-      path: '/upload',
-      icon: (
-        <svg className="w-5 h-5 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.8} d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-8l-4-4m0 0L8 8m4-4v12" />
-        </svg>
-      ),
-    },
-    {
-      name: 'Data Dictionary',
-      path: '/data-dictionary',
-      icon: (
-        <svg className="w-5 h-5 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.8} d="M12 6.253v13m0-13C10.832 5.477 9.246 5 7.5 5S4.168 5.477 3 6.253v13C4.168 18.477 5.754 18 7.5 18s3.332.477 4.5 1.253m0-13C13.168 5.477 14.754 5 16.5 5c1.747 0 3.332.477 4.5 1.253v13C19.832 18.477 18.247 18 16.5 18c-1.746 0-3.332.477-4.5 1.253" />
-        </svg>
-      ),
-    },
-  ];
+  const navLinks = useMemo(() => {
+    const links = [
+      {
+        name: 'Dashboard',
+        path: '/dashboard',
+        icon: (
+          <svg className="w-5 h-5 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.8} d="M3 12l2-2m0 0l7-7 7 7M5 10v10a1 1 0 001 1h3m10-11l2 2m-2-2v10a1 1 0 01-1 1h-3m-6 0a1 1 0 001-1v-4a1 1 0 011-1h2a1 1 0 011 1v4a1 1 0 001 1m-6 0h6" />
+          </svg>
+        ),
+      },
+      {
+        name: 'Ingest Data',
+        path: '/upload',
+        icon: (
+          <svg className="w-5 h-5 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.8} d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-8l-4-4m0 0L8 8m4-4v12" />
+          </svg>
+        ),
+      },
+      {
+        name: 'Data Dictionary',
+        path: '/data-dictionary',
+        icon: (
+          <svg className="w-5 h-5 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.8} d="M12 6.253v13m0-13C10.832 5.477 9.246 5 7.5 5S4.168 5.477 3 6.253v13C4.168 18.477 5.754 18 7.5 18s3.332.477 4.5 1.253m0-13C13.168 5.477 14.754 5 16.5 5c1.747 0 3.332.477 4.5 1.253v13C19.832 18.477 18.247 18 16.5 18c-1.746 0-3.332.477-4.5 1.253" />
+          </svg>
+        ),
+      },
+    ];
 
-  if (canAccessUserManagement(user?.role)) {
-    navLinks.push({
-      name: 'User Management',
-      path: '/users',
-      icon: (
-        <svg className="w-5 h-5 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.8} d="M12 4.354a4 4 0 110 5.292M15 21H3v-1a6 6 0 0112 0v1zm0 0h6v-1a6 6 0 00-9-5.197M13 7a4 4 0 11-8 0 4 4 0 018 0z" />
-        </svg>
-      ),
-    });
-  }
+    if (isAnyAdmin(user?.role)) {
+      links.push({
+        name: 'User Management',
+        path: '/users',
+        icon: (
+          <svg className="w-5 h-5 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.8} d="M12 4.354a4 4 0 110 5.292M15 21H3v-1a6 6 0 0112 0v1zm0 0h6v-1a6 6 0 00-9-5.197M13 7a4 4 0 11-8 0 4 4 0 018 0z" />
+          </svg>
+        ),
+      });
+      links.push({
+        name: 'Prohance',
+        path: '/prohance',
+        icon: (
+          <svg className="w-5 h-5 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.8} d="M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v10m-6 0a2 2 0 002 2h2a2 2 0 002-2m0 0V5a2 2 0 012-2h2a2 2 0 012 2v14a2 2 0 01-2 2h-2a2 2 0 01-2-2z" />
+          </svg>
+        ),
+      });
+    }
 
-  if (canAccessProhance(user?.role)) {
-    navLinks.push({
-      name: 'Prohance',
-      path: '/prohance',
-      icon: (
-        <svg className="w-5 h-5 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.8} d="M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v10m-6 0a2 2 0 002 2h2a2 2 0 002-2m0 0V5a2 2 0 012-2h2a2 2 0 012 2v14a2 2 0 01-2 2h-2a2 2 0 01-2-2z" />
-        </svg>
-      ),
-    });
-  }
+    return links;
+  }, [user?.role]);
+
+  // Prefetch accessible route chunks and warm tab data caches on idle so first tab click is instant
+  useEffect(() => {
+    if (!user) return;
+    const paths = navLinks.map((l) => l.path);
+    const warmTabs = () => {
+      paths.forEach((p) => {
+        prefetchRoute(p);
+        prefetchTabData(p, user);
+      });
+    };
+
+    if (typeof window !== 'undefined' && 'requestIdleCallback' in window) {
+      const id = window.requestIdleCallback(warmTabs, { timeout: 1200 });
+      return () => window.cancelIdleCallback(id);
+    }
+    const timer = setTimeout(warmTabs, 600);
+    return () => clearTimeout(timer);
+  }, [navLinks, user]);
+
+  const updateIndicator = useCallback((shouldAnimate) => {
+    const activeLink = navLinks.find(
+      (link) => effectivePath === link.path || effectivePath.startsWith(link.path + '/')
+    );
+    const activeEl = activeLink ? tabRefs.current.get(activeLink.path) : null;
+    if (!activeEl) {
+      setIndicatorStyle((prev) => (prev.visible ? { ...prev, visible: false } : prev));
+      return;
+    }
+
+    const left = activeEl.offsetLeft;
+    const width = activeEl.offsetWidth;
+    const animate = shouldAnimate && hasMeasuredIndicator.current;
+    hasMeasuredIndicator.current = true;
+    setIndicatorStyle({ left, width, visible: true, animate });
+  }, [effectivePath, navLinks]);
+
+  useLayoutEffect(() => {
+    updateIndicator(true);
+  }, [updateIndicator]);
+
+  useEffect(() => {
+    const navEl = navRef.current;
+    if (!navEl || typeof ResizeObserver === 'undefined') return;
+    const ro = new ResizeObserver(() => updateIndicator(false));
+    ro.observe(navEl);
+    return () => ro.disconnect();
+  }, [updateIndicator]);
 
   const renderLogo = (imgClassName) => (
     <Link to="/dashboard" aria-label="Go to Dashboard" className="flex items-center px-1 overflow-visible">
@@ -164,27 +219,53 @@ const Header = () => {
           </div>
 
           {/* Desktop Navigation Tabs (Hidden on mobile) */}
-          <nav className="hidden md:flex flex-1 h-full items-center overflow-x-auto no-scrollbar">
+          <nav ref={navRef} className="hidden md:flex flex-1 h-full items-center overflow-x-auto no-scrollbar relative">
             {navLinks.map((link) => {
-              const isActive = location.pathname === link.path || location.pathname.startsWith(link.path + '/');
+              const isActive = effectivePath === link.path || effectivePath.startsWith(link.path + '/');
               return (
                 <Link
                   key={link.name}
+                  ref={(el) => {
+                    if (el) tabRefs.current.set(link.path, el);
+                    else tabRefs.current.delete(link.path);
+                  }}
                   to={link.path}
-                  className={`flex items-center px-3 sm:px-4 lg:px-6 h-full cursor-pointer transition-colors relative text-[13px] sm:text-[14px] lg:text-[15px] whitespace-nowrap font-creato flex-shrink-0 ${
+                  onMouseEnter={() => {
+                    prefetchRoute(link.path);
+                    prefetchTabData(link.path, user);
+                  }}
+                  onFocus={() => {
+                    prefetchRoute(link.path);
+                    prefetchTabData(link.path, user);
+                  }}
+                  onPointerDown={() => {
+                    if (location.pathname !== link.path) {
+                      setPendingNav({ from: location.pathname, to: link.path });
+                    }
+                  }}
+                  className={`flex items-center px-3 sm:px-4 lg:px-6 h-full cursor-pointer transition-colors duration-150 relative text-[13px] sm:text-[14px] lg:text-[15px] whitespace-nowrap font-creato flex-shrink-0 ${
                     isActive
                       ? 'text-[var(--primary)] font-bold'
                       : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-elevated)] font-normal'
                   }`}
                 >
                   <span>{link.name}</span>
-                  {/* Active Bottom Border in --primary */}
-                  {isActive && (
-                    <div className="absolute bottom-0 left-0 w-full h-[3px] bg-[var(--primary)] rounded-t-sm" />
-                  )}
                 </Link>
               );
             })}
+            {/* GPU-composited sliding active tab indicator (transform-only, zero layout thrash) */}
+            {indicatorStyle.visible && (
+              <div
+                aria-hidden="true"
+                className="pointer-events-none absolute bottom-0 left-0 w-[1px] h-[3px] bg-[var(--primary)] origin-left will-change-transform motion-reduce:transition-none"
+                style={{
+                  transform: `translate3d(${indicatorStyle.left}px, 0, 0) scaleX(${indicatorStyle.width})`,
+                  transition: indicatorStyle.animate
+                    ? 'transform 160ms cubic-bezier(0.22, 1, 0.36, 1)'
+                    : 'none',
+                }}
+              />
+            )}
           </nav>
         </div>
 
@@ -358,8 +439,16 @@ const Header = () => {
                       <Link
                         key={link.name}
                         to={link.path}
+                        onMouseEnter={() => {
+                          prefetchRoute(link.path);
+                          prefetchTabData(link.path, user);
+                        }}
+                        onFocus={() => {
+                          prefetchRoute(link.path);
+                          prefetchTabData(link.path, user);
+                        }}
                         onClick={() => setIsMobileMenuOpen(false)}
-                        className={`flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-sm font-medium transition-all ${
+                        className={`flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-sm font-medium transition-colors duration-150 ${
                           isActive
                             ? 'bg-[var(--primary-soft)] text-[var(--primary)] font-bold border-l-4 border-[var(--primary)] shadow-2xs'
                             : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-elevated)]'

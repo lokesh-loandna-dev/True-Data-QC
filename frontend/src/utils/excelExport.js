@@ -1,4 +1,3 @@
-import * as XLSX from 'xlsx';
 import { extractLoanId } from './loanUtils';
 
 /**
@@ -15,7 +14,7 @@ import { extractLoanId } from './loanUtils';
  * @param {string} [params.username] - Uploader username
  * @param {string} [params.email] - Uploader email
  */
-export const exportToExcel = ({
+export const exportToExcel = async ({
   filename = 'Loan_Package',
   records = [],
   summary = {},
@@ -24,6 +23,7 @@ export const exportToExcel = ({
   username = '',
   email = ''
 }) => {
+  const XLSX = await import('xlsx');
   const safeRecords = Array.isArray(records) ? records : [];
   const safeSummary = summary || {};
 
@@ -228,11 +228,12 @@ export const exportToExcel = ({
  * @param {Object} params.tabs - Object with tabs data array for each tab ID
  * @param {string} [params.reportSuffix='_Prohance_Report'] - Suffix added to generated file
  */
-export const exportProhanceToExcel = ({
+export const exportProhanceToExcel = async ({
   filename = 'Prohance_Report',
   tabs = {},
   reportSuffix = '_Prohance_Report'
 }) => {
+  const XLSX = await import('xlsx');
   const workbook = XLSX.utils.book_new();
 
   const tabSheetMap = [
@@ -286,10 +287,11 @@ export const exportProhanceToExcel = ({
  * @param {Array} params.users - List of user objects
  * @param {string} [params.filename='User_Management'] - Base name for the generated file
  */
-export const exportUsersToExcel = ({
+export const exportUsersToExcel = async ({
   users = [],
   filename = 'User_Management'
 }) => {
+  const XLSX = await import('xlsx');
   const safeUsers = Array.isArray(users) ? users : [];
 
   const rows = safeUsers.map((u, idx) => {
@@ -348,10 +350,11 @@ export const exportUsersToExcel = ({
  * @param {Array} params.packages - List of package objects
  * @param {string} [params.filename='Loan_Packages'] - Base name for the generated file
  */
-export const exportPackagesToExcel = ({
+export const exportPackagesToExcel = async ({
   packages = [],
   filename = 'Loan_Packages'
 }) => {
+  const XLSX = await import('xlsx');
   const safePackages = Array.isArray(packages) ? packages : [];
 
   const rows = safePackages.map((pkg, idx) => {
@@ -441,10 +444,11 @@ export const exportDashboardPackagesToExcel = exportPackagesToExcel;
  * @param {Array} params.packagesData - Array of { pkg, records } objects
  * @param {string} [params.filename] - Base name for the exported file
  */
-export const exportBulkPackagesResultToExcel = ({
+export const exportBulkPackagesResultToExcel = async ({
   packagesData = [],
   filename = 'Bulk_Loan_Packages_Audit_Report'
 }) => {
+  const XLSX = await import('xlsx');
   const safeData = Array.isArray(packagesData) ? packagesData : [];
   const combinedResultRows = [];
 

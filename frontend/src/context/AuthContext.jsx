@@ -3,6 +3,7 @@ import { api, authApi } from '../services/api';
 import { showWarning, showError } from '../utils/toast';
 import { getSessionTimeoutConfig } from '../utils/sessionConfig';
 import { clearAllPersistedTableStates } from '../utils/tablePersistence';
+import { clearTabDataCaches } from '../utils/tabDataCache';
 
 export const AuthContext = createContext(null);
 
@@ -49,6 +50,7 @@ export const AuthProvider = ({ children }) => {
     const handleStorageChange = (e) => {
       if (e.key === 'ops_qc_logout_event' && e.newValue) {
         api.clearToken();
+        clearTabDataCaches();
         setUser(null);
         setError(null);
       }
@@ -173,6 +175,7 @@ export const AuthProvider = ({ children }) => {
       localStorage.removeItem('ops_qc_last_activity');
       localStorage.setItem('ops_qc_logout_event', Date.now().toString());
       clearAllPersistedTableStates();
+      clearTabDataCaches();
       // Persist the logout reason so LoginPage can display the right message
       if (reason === 'inactivity') {
         sessionStorage.setItem('session_expired_reason', 'inactivity');

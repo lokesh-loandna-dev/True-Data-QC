@@ -1,19 +1,32 @@
 import { create } from 'zustand';
 import { userService } from '../services/userService';
 
+let inFlightUsersPromise = null;
+
 export const useUserStore = create((set, get) => ({
   users: [],
   loading: false,
   error: null,
 
   fetchUsers: async () => {
-    set({ loading: true, error: null });
-    try {
-      const response = await userService.getAllUsers();
-      set({ users: response.users, loading: false });
-    } catch (error) {
-      set({ error: error.message || 'Failed to fetch users', loading: false });
+    if (inFlightUsersPromise) {
+      return inFlightUsersPromise;
     }
+    const hasCached = get().users.length > 0;
+    set({ loading: !hasCached, error: null });
+    inFlightUsersPromise = (async () => {
+      try {
+        const response = await userService.getAllUsers();
+        set({ users: response.users, loading: false });
+        return response.users;
+      } catch (error) {
+        set({ error: error.message || 'Failed to fetch users', loading: false });
+        return [];
+      } finally {
+        inFlightUsersPromise = null;
+      }
+    })();
+    return inFlightUsersPromise;
   },
 
   updateRole: async (userId, newRole) => {

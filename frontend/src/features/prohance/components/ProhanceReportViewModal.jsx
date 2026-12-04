@@ -348,7 +348,7 @@ export const ProhanceReportViewModal = ({ isOpen, onClose, report, loading }) =>
                       key={tab.id}
                       type="button"
                       onClick={() => setActiveSubTab(tab.id)}
-                      className={`px-5 h-full flex items-center gap-2 text-xs font-semibold border-r border-[var(--border)] transition-all rounded-t-sm whitespace-nowrap cursor-pointer ${isActive
+                      className={`px-5 h-full flex items-center gap-2 text-xs font-semibold border-r border-[var(--border)] transition-colors duration-150 rounded-t-sm whitespace-nowrap cursor-pointer ${isActive
                         ? 'bg-[var(--bg-surface)] text-[var(--text-primary)] border-t-2 border-t-[var(--primary)] border-x border-x-[var(--border)] shadow-xs'
                         : 'bg-[var(--bg-muted)] hover:bg-[var(--bg-surface)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
                         }`}

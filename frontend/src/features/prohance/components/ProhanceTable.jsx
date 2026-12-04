@@ -6,6 +6,13 @@ import { notify } from '../../../utils/toast';
 import { prohanceService } from '../../../services/prohanceService';
 import { ProhanceReportViewModal } from './ProhanceReportViewModal';
 import { ValidationProgressModal } from '../../../components/ValidationProgressModal';
+import {
+  getUserCacheKey,
+  getProhanceCache,
+  setProhanceCache,
+  formatProhanceReports,
+  dedupeRequest,
+} from '../../../utils/tabDataCache';
 
 const PROHANCE_PROGRESS_STEPS = [
   { label: 'Reading Prohance CSV report & headers', target: 25 },
@@ -15,8 +22,10 @@ const PROHANCE_PROGRESS_STEPS = [
 
 export const ProhanceTable = ({ registerFileInputRef }) => {
   const { user } = useAuth();
-  const [data, setData] = useState([]);
-  const [loading, setLoading] = useState(false);
+  const cacheKey = getUserCacheKey(user);
+  const cachedReports = getProhanceCache(cacheKey);
+  const [data, setData] = useState(() => cachedReports || []);
+  const [loading, setLoading] = useState(() => !cachedReports);
   const fileInputRef = useRef(null);
 
   // Upload Progress Modal State
@@ -45,31 +54,44 @@ export const ProhanceTable = ({ registerFileInputRef }) => {
   }
 
   useEffect(() => {
-    fetchReports();
-  }, []);
+    let active = true;
+    const hasCached = Boolean(getProhanceCache(cacheKey));
+    const reqKey = `prohance:${cacheKey}`;
+    dedupeRequest(reqKey, () => prohanceService.getReports())
+      .then((reports) => {
+        if (!active) return;
+        if (Array.isArray(reports)) {
+          const formatted = formatProhanceReports(reports, user?.username || 'Admin User');
+          setProhanceCache(cacheKey, formatted);
+          setData(formatted);
+        }
+      })
+      .catch((err) => {
+        if (!active) return;
+        console.error('Failed to load reports from backend:', err);
+        if (!hasCached) setData([]);
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [cacheKey, user?.username]);
 
   const fetchReports = async () => {
-    setLoading(true);
+    if (!getProhanceCache(cacheKey)) setLoading(true);
     try {
       const reports = await prohanceService.getReports();
       if (Array.isArray(reports)) {
-        const formatted = reports.map((r) => ({
-          id: r.report_id,
-          fileName: r.original_filename,
-          uploadDate: new Date(r.uploaded_at).toISOString().split('T')[0],
-          time: new Date(r.uploaded_at).toLocaleTimeString([], {
-            hour: '2-digit',
-            minute: '2-digit',
-            hour12: true,
-          }),
-          userName: r.user_name || user?.username || 'Admin User',
-        }));
+        const formatted = formatProhanceReports(reports, user?.username || 'Admin User');
+        setProhanceCache(cacheKey, formatted);
         setData(formatted);
         return formatted;
       }
     } catch (err) {
       console.error('Failed to load reports from backend:', err);
-      setData([]);
+      if (!getProhanceCache(cacheKey)) setData([]);
     } finally {
       setLoading(false);
     }

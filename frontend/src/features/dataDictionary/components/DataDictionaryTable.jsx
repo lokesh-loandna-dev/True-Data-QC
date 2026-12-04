@@ -5,9 +5,17 @@ import { DataTable } from '../../../components/DataTable';
 import Tooltip from '../../../components/Tooltip';
 import { notify } from '../../../utils/toast';
 import { useSessionStorageState } from '../../../utils/tablePersistence';
+import {
+  getUserCacheKey,
+  getDataDictionaryCache,
+  setDataDictionaryCache,
+  dedupeRequest,
+} from '../../../utils/tabDataCache';
 
 const DataDictionaryTable = () => {
   const { user } = useAuth();
+  const cacheKey = getUserCacheKey(user);
+  const initialCache = getDataDictionaryCache(cacheKey);
   const isSuperAdmin = useMemo(() => {
     const r = (user?.role || '').trim().toLowerCase();
     return r === 'super admin' || r === 'super_admin' || r === 'admin';
@@ -17,12 +25,12 @@ const DataDictionaryTable = () => {
     const r = (user?.role || '').trim().toLowerCase();
     return isSuperAdmin || r.includes('admin');
   }, [user, isSuperAdmin]);
-  const [data, setData] = useState([]);
-  const [totalRecords, setTotalRecords] = useState(0);
-  const [columnsList, setColumnsList] = useState([]);
-  const [serverFilterOptions, setServerFilterOptions] = useState({});
-  const [loading, setLoading] = useState(false);
-  const [columnsLoading, setColumnsLoading] = useState(true);
+  const [data, setData] = useState(() => initialCache?.data || []);
+  const [totalRecords, setTotalRecords] = useState(() => initialCache?.totalRecords || 0);
+  const [columnsList, setColumnsList] = useState(() => initialCache?.columnsList || []);
+  const [serverFilterOptions, setServerFilterOptions] = useState(() => initialCache?.serverFilterOptions || {});
+  const [loading, setLoading] = useState(() => !initialCache);
+  const [columnsLoading, setColumnsLoading] = useState(() => !initialCache);
   const [uploading, setUploading] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [showConfirmModal, setShowConfirmModal] = useState(false);
@@ -126,20 +134,32 @@ const DataDictionaryTable = () => {
 
   const fetchData = async () => {
     try {
-      setLoading(true);
+      if (!getDataDictionaryCache(cacheKey)) setLoading(true);
       setError('');
-      const response = await dataDictionaryService.getDataDictionary({
+      const params = {
         page,
         limit,
         search,
         sortBy,
         sortOrder,
         filters,
+      };
+      const response = await dataDictionaryService.getDataDictionary(params);
+      const nextData = response.data || [];
+      const nextTotal = response.total || 0;
+      const nextCols = response.columns || [];
+      const nextFilters = response.filter_options || {};
+      setData(nextData);
+      setTotalRecords(nextTotal);
+      setColumnsList(nextCols);
+      setServerFilterOptions(nextFilters);
+      setDataDictionaryCache(cacheKey, {
+        data: nextData,
+        totalRecords: nextTotal,
+        columnsList: nextCols,
+        serverFilterOptions: nextFilters,
+        userSelectedColumns: response.user_selected_columns,
       });
-      setData(response.data || []);
-      setTotalRecords(response.total || 0);
-      setColumnsList(response.columns || []);
-      setServerFilterOptions(response.filter_options || {});
 
       // Synchronize column selection from DB preferences
       if (response.user_selected_columns && Array.isArray(response.user_selected_columns) && response.user_selected_columns.length > 0) {
@@ -159,8 +179,58 @@ const DataDictionaryTable = () => {
   };
 
   useEffect(() => {
-    fetchData();
-  }, [page, limit, search, sortBy, sortOrder, filters]);
+    let active = true;
+    const params = {
+      page,
+      limit,
+      search,
+      sortBy,
+      sortOrder,
+      filters,
+    };
+    const reqKey = `dd:${cacheKey}:${JSON.stringify(params)}`;
+    dedupeRequest(reqKey, () => dataDictionaryService.getDataDictionary(params))
+      .then((response) => {
+        if (!active) return;
+        setError('');
+        const nextData = response.data || [];
+        const nextTotal = response.total || 0;
+        const nextCols = response.columns || [];
+        const nextFilters = response.filter_options || {};
+        setData(nextData);
+        setTotalRecords(nextTotal);
+        setColumnsList(nextCols);
+        setServerFilterOptions(nextFilters);
+        setDataDictionaryCache(cacheKey, {
+          data: nextData,
+          totalRecords: nextTotal,
+          columnsList: nextCols,
+          serverFilterOptions: nextFilters,
+          userSelectedColumns: response.user_selected_columns,
+        });
+
+        if (response.user_selected_columns && Array.isArray(response.user_selected_columns) && response.user_selected_columns.length > 0) {
+          setSelectedColumnKeys(response.user_selected_columns);
+        } else if (response.columns && response.columns.length > 0) {
+          const allCols = response.columns.filter((c) => c !== 'created_at');
+          setSelectedColumnKeys(allCols);
+        }
+      })
+      .catch((err) => {
+        if (!active) return;
+        const errMsg = err.message || 'Failed to fetch data dictionary records';
+        setError(errMsg);
+      })
+      .finally(() => {
+        if (active) {
+          setLoading(false);
+          setColumnsLoading(false);
+        }
+      });
+    return () => {
+      active = false;
+    };
+  }, [page, limit, search, sortBy, sortOrder, filters, cacheKey]);
 
   const handleFileChange = async (e) => {
     const file = e.target.files?.[0];
