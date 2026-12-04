@@ -20,7 +20,9 @@ export default defineConfig({
             if (id.includes('react-hot-toast') || id.includes('zustand')) {
               return 'vendor-utils';
             }
-            return 'vendor';
+            if (id.includes('xlsx')) {
+              return 'vendor-xlsx';
+            }
           }
         }
       }

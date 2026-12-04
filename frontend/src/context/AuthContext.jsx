@@ -1,4 +1,4 @@
-import React, { createContext, useState, useEffect } from 'react';
+import React, { createContext, useState, useEffect, useCallback, useMemo } from 'react';
 import { api, authApi } from '../services/api';
 import { showWarning, showError } from '../utils/toast';
 import { getSessionTimeoutConfig } from '../utils/sessionConfig';
@@ -65,7 +65,7 @@ export const AuthProvider = ({ children }) => {
     };
   }, []);
 
-  const login = async (email, password) => {
+  const login = useCallback(async (email, password) => {
     setLoading(true);
     setError(null);
     try {
@@ -90,9 +90,9 @@ export const AuthProvider = ({ children }) => {
     } finally {
       setLoading(false);
     }
-  };
+  }, []);
 
-  const register = async (username, email, password) => {
+  const register = useCallback(async (username, email, password) => {
     setLoading(true);
     setError(null);
     try {
@@ -105,9 +105,9 @@ export const AuthProvider = ({ children }) => {
     } finally {
       setLoading(false);
     }
-  };
+  }, []);
 
-  const sendOtp = async (email) => {
+  const sendOtp = useCallback(async (email) => {
     setLoading(true);
     setError(null);
     try {
@@ -120,9 +120,9 @@ export const AuthProvider = ({ children }) => {
     } finally {
       setLoading(false);
     }
-  };
+  }, []);
 
-  const verifyOtp = async (email, otp) => {
+  const verifyOtp = useCallback(async (email, otp) => {
     setLoading(true);
     setError(null);
     try {
@@ -135,9 +135,9 @@ export const AuthProvider = ({ children }) => {
     } finally {
       setLoading(false);
     }
-  };
+  }, []);
 
-  const resetPasswordWithOtp = async (email, resetToken, password, confirmPassword) => {
+  const resetPasswordWithOtp = useCallback(async (email, resetToken, password, confirmPassword) => {
     setLoading(true);
     setError(null);
     try {
@@ -150,9 +150,9 @@ export const AuthProvider = ({ children }) => {
     } finally {
       setLoading(false);
     }
-  };
+  }, []);
 
-  const forgotPassword = async (email, password, confirmPassword) => {
+  const forgotPassword = useCallback(async (email, password, confirmPassword) => {
     setLoading(true);
     setError(null);
     try {
@@ -165,9 +165,9 @@ export const AuthProvider = ({ children }) => {
     } finally {
       setLoading(false);
     }
-  };
+  }, []);
 
-  const logout = (reason = null, message = null) => {
+  const logout = useCallback((reason = null, message = null) => {
     api.clearToken();
     if (typeof window !== 'undefined') {
       sessionStorage.removeItem('session_start_time');
@@ -197,9 +197,9 @@ export const AuthProvider = ({ children }) => {
       // Navigation handled by ProtectedRoute reacting to isAuthenticated = false
       // No window.location.replace — toast survives the React Router transition
     }
-  };
+  }, []);
 
-  const refreshSession = async () => {
+  const refreshSession = useCallback(async () => {
     try {
       const refreshToken = api.getRefreshToken();
       const response = await authApi.refreshToken(refreshToken);
@@ -218,9 +218,9 @@ export const AuthProvider = ({ children }) => {
     } catch (err) {
       console.warn('Session refresh attempted but could not be completed:', err.message);
     }
-  };
+  }, []);
 
-  const value = {
+  const value = useMemo(() => ({
     user,
     loading,
     error,
@@ -233,7 +233,19 @@ export const AuthProvider = ({ children }) => {
     logout,
     refreshSession,
     isAuthenticated: !!user
-  };
+  }), [
+    user,
+    loading,
+    error,
+    login,
+    register,
+    sendOtp,
+    verifyOtp,
+    resetPasswordWithOtp,
+    forgotPassword,
+    logout,
+    refreshSession
+  ]);
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 };

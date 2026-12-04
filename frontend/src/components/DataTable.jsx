@@ -924,17 +924,18 @@ export const DataTable = ({
   // Build map of unique record values for each filterable column based on remaining filtered data (dependent/cascading filter options)
   const uniqueValuesMap = useMemo(() => {
     const map = {};
+    if (!activeModalKey) return map;
 
     if (serverSide) {
-      columns.forEach((col, index) => {
-        if (!isColumnFilterable(col)) return;
-        const key = getColumnKey(col, index);
-        let opts = serverFilterOptions[key] || [];
-        if (col.filterOptions) {
-          opts = col.filterOptions;
-        }
-        map[key] = opts;
-      });
+      const targetIndex = columns.findIndex((col, index) => getColumnKey(col, index) === activeModalKey);
+      if (targetIndex === -1) return map;
+      const col = columns[targetIndex];
+      if (!isColumnFilterable(col)) return map;
+      let opts = serverFilterOptions[activeModalKey] || [];
+      if (col.filterOptions) {
+        opts = col.filterOptions;
+      }
+      map[activeModalKey] = opts;
       return map;
     }
 
@@ -943,6 +944,7 @@ export const DataTable = ({
     columns.forEach((col, index) => {
       if (!isColumnFilterable(col)) return;
       const key = getColumnKey(col, index);
+      if (key !== activeModalKey) return;
 
       // Filter dataset by all active filters EXCEPT the current column key
       const relevantData = data.filter(item => checkItemMatchesFilters(item, key));
@@ -987,7 +989,7 @@ export const DataTable = ({
       map[key] = optionsList;
     });
     return map;
-  }, [serverSide, serverFilterOptions, data, columns, columnFilters, searchTerm]);
+  }, [activeModalKey, serverSide, serverFilterOptions, data, columns, columnFilters, searchTerm]);
 
   const handleSort = (key) => {
     let direction = 'asc';
@@ -1068,8 +1070,8 @@ export const DataTable = ({
     if (serverSide) return data;
     if (!sortConfig.key) return filteredData;
 
+    const colConfig = columns.find(c => c.accessor === sortConfig.key);
     const sorted = [...filteredData].sort((a, b) => {
-      const colConfig = columns.find(c => c.accessor === sortConfig.key);
       let aVal = a[sortConfig.key];
       let bVal = b[sortConfig.key];
 

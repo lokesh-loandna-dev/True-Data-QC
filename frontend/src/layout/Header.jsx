@@ -189,8 +189,15 @@ const Header = () => {
     if (!navEl) return;
 
     let ro = null;
+    let resizeRafId = null;
     if (typeof ResizeObserver !== 'undefined') {
-      ro = new ResizeObserver(() => updateIndicator(false));
+      ro = new ResizeObserver(() => {
+        if (resizeRafId !== null) cancelAnimationFrame(resizeRafId);
+        resizeRafId = requestAnimationFrame(() => {
+          resizeRafId = null;
+          updateIndicator(false);
+        });
+      });
       ro.observe(navEl);
       tabRefs.current.forEach((el) => {
         if (el) ro.observe(el);
@@ -208,6 +215,7 @@ const Header = () => {
 
     return () => {
       cancelled = true;
+      if (resizeRafId !== null) cancelAnimationFrame(resizeRafId);
       ro?.disconnect();
       if (typeof document !== 'undefined' && document.fonts) {
         document.fonts.removeEventListener?.('loadingdone', handleFontLoaded);
@@ -220,6 +228,9 @@ const Header = () => {
       <img
         src={isDark ? logoLight : logoDark}
         alt="LoanDNA Logo"
+        width="140"
+        height="36"
+        decoding="async"
         className={`${imgClassName} object-contain object-left ${isDark ? 'brightness-110 contrast-110' : ''}`}
         onError={(e) => {
           e.target.style.display = 'none';

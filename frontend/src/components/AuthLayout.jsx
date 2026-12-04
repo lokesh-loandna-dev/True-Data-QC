@@ -43,6 +43,9 @@ const AuthLayout = ({ children, title = "", subtitle }) => {
             <img
               src={isDark ? logoLight : logoDark}
               alt="LoanDNA Logo"
+              width="160"
+              height="48"
+              decoding="async"
               className="h-[48px] object-contain transition-opacity duration-200"
             />
           </div>

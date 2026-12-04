@@ -1,11 +1,11 @@
-import React, { useState, useEffect, useMemo, useRef } from 'react';
+import React, { useState, useEffect, useMemo, useRef, lazy, Suspense } from 'react';
 import { DataTable } from '../../../components/DataTable';
 import Tooltip from '../../../components/Tooltip';
 import { useAuth } from '../../../hooks/useAuth';
 import { notify } from '../../../utils/toast';
 import { prohanceService } from '../../../services/prohanceService';
-import { ProhanceReportViewModal } from './ProhanceReportViewModal';
-import { ValidationProgressModal } from '../../../components/ValidationProgressModal';
+const ProhanceReportViewModal = lazy(() => import('./ProhanceReportViewModal').then(m => ({ default: m.ProhanceReportViewModal })));
+const ValidationProgressModal = lazy(() => import('../../../components/ValidationProgressModal').then(m => ({ default: m.ValidationProgressModal })));
 
 const PROHANCE_PROGRESS_STEPS = [
   { label: 'Reading Prohance CSV report & headers', target: 25 },
@@ -591,12 +591,16 @@ export const ProhanceDashboard = ({ registerFileInputRef }) => {
       </div>
 
       {/* View Modal */}
-      <ProhanceReportViewModal
-        isOpen={isViewModalOpen}
-        onClose={() => setIsViewModalOpen(false)}
-        report={modalReportDetail}
-        loading={modalLoading}
-      />
+      {isViewModalOpen && (
+        <Suspense fallback={null}>
+          <ProhanceReportViewModal
+            isOpen={isViewModalOpen}
+            onClose={() => setIsViewModalOpen(false)}
+            report={modalReportDetail}
+            loading={modalLoading}
+          />
+        </Suspense>
+      )}
 
       {/* Delete Confirmation Modal */}
       {isDeleteModalOpen && (
@@ -696,17 +700,21 @@ export const ProhanceDashboard = ({ registerFileInputRef }) => {
       )}
 
             {/* Upload Progress Modal */}
-            <ValidationProgressModal
-              isOpen={isProgressModalOpen}
-              fileName={selectedFile?.name}
-              fileSize={selectedFile?.size}
-              progress={uploadProgress}
-              status={progressStatus}
-              error={progressError}
-              title="Ingesting Prohance Data"
-              steps={PROHANCE_PROGRESS_STEPS}
-              onClose={() => setIsProgressModalOpen(false)}
-            />
+            {isProgressModalOpen && (
+              <Suspense fallback={null}>
+                <ValidationProgressModal
+                  isOpen={isProgressModalOpen}
+                  fileName={selectedFile?.name}
+                  fileSize={selectedFile?.size}
+                  progress={uploadProgress}
+                  status={progressStatus}
+                  error={progressError}
+                  title="Ingesting Prohance Data"
+                  steps={PROHANCE_PROGRESS_STEPS}
+                  onClose={() => setIsProgressModalOpen(false)}
+                />
+              </Suspense>
+            )}
           </div>
           );
 };

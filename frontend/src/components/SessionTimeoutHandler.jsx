@@ -28,6 +28,7 @@ const SessionTimeoutHandler = () => {
 
   const timerRef = useRef(null);
   const primaryBtnRef = useRef(null);
+  const lastActivityWriteRef = useRef(0);
 
   // ─── Fetch session timeout config ───────────────────────────────────────────
   useEffect(() => {
@@ -43,23 +44,28 @@ const SessionTimeoutHandler = () => {
     fetchTimeout();
   }, [isAuthenticated]);
 
-  // ─── Session tick ────────────────────────────────────────────────────────────
+  // ─── Session tick (adaptive setTimeout: 1s only during warning countdown) ───
   useEffect(() => {
     if (!isAuthenticated) {
-      if (timerRef.current) clearInterval(timerRef.current);
+      if (timerRef.current) clearTimeout(timerRef.current);
       setTimeout(() => { setIsWarningOpen(false); setIsExpired(false); }, 0);
       return;
     }
     if (isExpired) {
-      if (timerRef.current) clearInterval(timerRef.current);
+      if (timerRef.current) clearTimeout(timerRef.current);
       return;
     }
 
     if (!sessionStorage.getItem('session_start_time')) {
-      sessionStorage.setItem('session_start_time', Date.now().toString());
+      const nowStr = Date.now().toString();
+      sessionStorage.setItem('session_start_time', nowStr);
+      lastActivityWriteRef.current = Date.now();
     }
 
-    const checkSession = () => {
+    let cancelled = false;
+
+    const scheduleCheck = () => {
+      if (cancelled) return;
       const startTimeStr = sessionStorage.getItem('session_start_time');
       if (!startTimeStr) return;
 
@@ -78,20 +84,27 @@ const SessionTimeoutHandler = () => {
           setIsWarningOpen(true);
           sessionStorage.setItem('session_expired_flag', 'true');
           sessionStorage.removeItem('session_start_time');
-          if (timerRef.current) clearInterval(timerRef.current);
         }
         setCountdown(0);
-      } else if (remainingSec <= warningThresholdSec) {
+        return;
+      }
+
+      if (remainingSec <= warningThresholdSec) {
         setIsWarningOpen(true);
         setCountdown(remainingSec);
+        timerRef.current = setTimeout(scheduleCheck, 1000);
       } else {
         if (isWarningOpen && !isExpired) setIsWarningOpen(false);
+        const msUntilWarning = Math.max(250, remainingMs - warningThresholdSec * 1000);
+        timerRef.current = setTimeout(scheduleCheck, msUntilWarning);
       }
     };
 
-    checkSession();
-    timerRef.current = setInterval(checkSession, 1000);
-    return () => { if (timerRef.current) clearInterval(timerRef.current); };
+    scheduleCheck();
+    return () => {
+      cancelled = true;
+      if (timerRef.current) clearTimeout(timerRef.current);
+    };
   }, [isAuthenticated, timeoutMinutes, isExpired, isWarningOpen]);
 
   // ─── Activity listener ───────────────────────────────────────────────────────
@@ -100,17 +113,10 @@ const SessionTimeoutHandler = () => {
 
     const handleActivity = () => {
       const now = Date.now();
-      const lastActiveStr = sessionStorage.getItem('session_start_time');
-      if (lastActiveStr) {
-        const lastActive = parseInt(lastActiveStr, 10);
-        if (now - lastActive > 5000) {
-          sessionStorage.setItem('session_start_time', now.toString());
-          try { localStorage.setItem('ops_qc_last_activity', now.toString()); } catch (_) {}
-        }
-      } else {
-        sessionStorage.setItem('session_start_time', now.toString());
-        try { localStorage.setItem('ops_qc_last_activity', now.toString()); } catch (_) {}
-      }
+      if (now - lastActivityWriteRef.current <= 5000) return;
+      lastActivityWriteRef.current = now;
+      sessionStorage.setItem('session_start_time', now.toString());
+      try { localStorage.setItem('ops_qc_last_activity', now.toString()); } catch (_) {}
     };
 
     const events = ['mousedown', 'mousemove', 'keydown', 'scroll', 'touchstart'];

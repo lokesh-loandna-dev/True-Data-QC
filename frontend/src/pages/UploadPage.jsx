@@ -1,12 +1,13 @@
-import { useState, useRef, useMemo, useEffect, useCallback } from 'react';
+import { useState, useRef, useMemo, useEffect, useCallback, lazy, Suspense } from 'react';
 import { loanService } from '../services/loanService';
 import { notify } from '../utils/toast';
 import { UploadSkeleton } from '../components/SkeletonLoader';
 import { exportToExcel } from '../utils/excelExport';
-import { ValidationProgressModal } from '../components/ValidationProgressModal';
 import { ApiIngestionCard } from '../components/ApiIngestionCard';
-import { ValidationPreviewModal } from '../components/ValidationPreviewModal';
-import { SuperAdminModeModal } from '../components/SuperAdminModeModal';
+
+const ValidationProgressModal = lazy(() => import('../components/ValidationProgressModal').then(m => ({ default: m.ValidationProgressModal })));
+const ValidationPreviewModal = lazy(() => import('../components/ValidationPreviewModal').then(m => ({ default: m.ValidationPreviewModal })));
+const SuperAdminModeModal = lazy(() => import('../components/SuperAdminModeModal').then(m => ({ default: m.SuperAdminModeModal })));
 import { extractLoanId, normalizeAction } from '../utils/loanUtils';
 import { useAuth } from '../hooks/useAuth';
 
@@ -671,41 +672,46 @@ const UploadPage = () => {
         )}
       </main>
 
-      {/* Validation Results Full-Screen Modal (Decomposed component) */}
-      <ValidationPreviewModal
-        isOpen={isModalOpen}
-        validationData={validationData}
-        onClose={handleDiscard}
-        onSave={handleSave}
-        onRecordChange={handleRecordChange}
-        saveLoading={saveLoading}
-        isDirty={isDirty}
-        user={user}
-        onDownloadExcel={handleDownloadExcel}
-      />
+      <Suspense fallback={null}>
+        {isModalOpen && (
+          <ValidationPreviewModal
+            isOpen={isModalOpen}
+            validationData={validationData}
+            onClose={handleDiscard}
+            onSave={handleSave}
+            onRecordChange={handleRecordChange}
+            saveLoading={saveLoading}
+            isDirty={isDirty}
+            user={user}
+            onDownloadExcel={handleDownloadExcel}
+          />
+        )}
 
-      {/* 100% Validation Progress Loader Modal */}
-      <ValidationProgressModal
-        isOpen={isProgressModalOpen}
-        fileName={ingestionTab === 'api' ? (apiLoanId ? `Loan ID: ${apiLoanId}` : 'API Ingestion') : file?.name}
-        fileSize={ingestionTab === 'api' ? null : file?.size}
-        title={ingestionTab === 'api' ? 'API Ingestion Validation' : undefined}
-        progress={uploadProgress}
-        status={progressStatus}
-        error={progressError}
-        onClose={handleCancelValidation}
-        onCancel={handleCancelValidation}
-      />
+        {isProgressModalOpen && (
+          <ValidationProgressModal
+            isOpen={isProgressModalOpen}
+            fileName={ingestionTab === 'api' ? (apiLoanId ? `Loan ID: ${apiLoanId}` : 'API Ingestion') : file?.name}
+            fileSize={ingestionTab === 'api' ? null : file?.size}
+            title={ingestionTab === 'api' ? 'API Ingestion Validation' : undefined}
+            progress={uploadProgress}
+            status={progressStatus}
+            error={progressError}
+            onClose={handleCancelValidation}
+            onCancel={handleCancelValidation}
+          />
+        )}
 
-      {/* Super Admin Ingestion Mode Selection Modal (Decomposed component) */}
-      <SuperAdminModeModal
-        isOpen={isModeModalOpen}
-        pendingFile={pendingFile}
-        selectedMode={selectedSuperAdminMode}
-        setSelectedMode={setSelectedSuperAdminMode}
-        onConfirm={handleConfirmModeSelection}
-        onCancel={handleCancelModeSelection}
-      />
+        {isModeModalOpen && (
+          <SuperAdminModeModal
+            isOpen={isModeModalOpen}
+            pendingFile={pendingFile}
+            selectedMode={selectedSuperAdminMode}
+            setSelectedMode={setSelectedSuperAdminMode}
+            onConfirm={handleConfirmModeSelection}
+            onCancel={handleCancelModeSelection}
+          />
+        )}
+      </Suspense>
     </div>
   );
 };

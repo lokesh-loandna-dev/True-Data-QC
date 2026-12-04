@@ -6,7 +6,12 @@ export const routeLoaders = {
   '/login': () => import('../pages/LoginPage'),
   '/register': () => import('../pages/RegisterPage'),
   '/forgot-password': () => import('../pages/ForgotPasswordPage'),
+  '/dashboard': () => import('../pages/DashboardPage'),
   '/dashboard/package': () => import('../pages/PackageAuditPage'),
+  '/users': () => import('../pages/UserManagementPage'),
+  '/data-dictionary': () => import('../pages/DataDictionaryPage'),
+  '/upload': () => import('../pages/UploadPage'),
+  '/prohance': () => import('../pages/ProhancePage'),
 };
 
 const prefetchedPaths = new Set();
