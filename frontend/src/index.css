@@ -56,6 +56,8 @@
   --info-bg: rgba(59, 130, 246, 0.12);
   --scrollbar-track: #F4F4F5;
   --scrollbar-thumb: #C4C4C4;
+  --skeleton-base: #E2E8F0;
+  --skeleton-highlight: rgba(255, 255, 255, 0.72);
 }
 
 [data-theme="dark"],
@@ -84,6 +86,8 @@
   --info-bg: rgba(96, 165, 250, 0.12);
   --scrollbar-track: #111827;
   --scrollbar-thumb: #334155;
+  --skeleton-base: #1E293B;
+  --skeleton-highlight: rgba(148, 163, 184, 0.16);
 }
 
 /* ── Session-timeout modal: freeze all app chrome beneath the overlay ──────── */
@@ -245,33 +249,71 @@ input[type="date"]::-webkit-calendar-picker-indicator:hover {
   }
 
   .skeleton-shimmer {
-    background: linear-gradient(
-      90deg,
-      #fafafa 0%,
-      #e2e8f0 50%,
-      #fafafa 100%
-    );
-    background-size: 200% 100%;
-    animation: shimmer 1.6s infinite ease-in-out;
+    position: relative;
+    overflow: hidden;
+    background-color: var(--skeleton-base);
   }
 
-  [data-theme="dark"] .skeleton-shimmer,
-  .dark .skeleton-shimmer {
+  .skeleton-shimmer::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    transform: translateX(-100%);
     background: linear-gradient(
       90deg,
-      #1F2630 0%,
-      #2A323D 50%,
-      #1F2630 100%
+      transparent 0%,
+      var(--skeleton-highlight) 50%,
+      transparent 100%
     );
-    background-size: 200% 100%;
   }
 
-  @keyframes shimmer {
+  @media (prefers-reduced-motion: no-preference) {
+    .skeleton-shimmer::after {
+      animation: shimmer-sweep 1.5s infinite ease-in-out;
+      animation-delay: var(--skeleton-delay, 0ms);
+    }
+  }
+
+  @keyframes shimmer-sweep {
     0% {
-      background-position: 200% 0;
+      transform: translateX(-100%);
     }
     100% {
-      background-position: -200% 0;
+      transform: translateX(100%);
+    }
+  }
+
+  .table-loading-bar {
+    position: relative;
+    overflow: hidden;
+    background-color: var(--primary-soft);
+  }
+
+  .table-loading-bar::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    width: 40%;
+    background: linear-gradient(
+      90deg,
+      transparent 0%,
+      var(--primary) 50%,
+      transparent 100%
+    );
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    .table-loading-bar::after {
+      animation: table-bar-slide 1.2s infinite ease-in-out;
+    }
+  }
+
+  @keyframes table-bar-slide {
+    0% {
+      transform: translateX(-100%);
+    }
+    100% {
+      transform: translateX(350%);
     }
   }
 

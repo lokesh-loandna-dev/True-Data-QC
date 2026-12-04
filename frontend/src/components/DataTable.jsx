@@ -1,6 +1,6 @@
 import React, { useState, useMemo, useEffect, useLayoutEffect, useRef, useCallback } from 'react';
 import { createPortal } from 'react-dom';
-import { TableSkeleton } from './SkeletonLoader';
+import { TableSkeleton, TableCardSkeleton } from './SkeletonLoader';
 import Tooltip from './Tooltip';
 import { loadPersistedTableState, savePersistedTableState } from '../utils/tablePersistence';
 
@@ -1290,38 +1290,21 @@ export const DataTable = ({
             </div>
 
             {/* Mobile Cards Container */}
-            <div className="p-3 flex flex-col gap-3">
+            {loading && data.length > 0 && (
+              <div
+                role="progressbar"
+                aria-label="Updating table data"
+                className="table-loading-bar h-0.5 w-full"
+              />
+            )}
+            <div
+              aria-busy={loading ? 'true' : undefined}
+              className={`p-3 flex flex-col gap-3 transition-opacity duration-150 ${
+                loading && data.length > 0 ? 'opacity-60 pointer-events-none' : ''
+              }`}
+            >
               {loading && data.length === 0 ? (
-                /* Mobile Card Skeleton */
-                Array.from({ length: Math.min(defaultItemsPerPage || 5, 5) }).map((_, idx) => (
-                  <div key={`skel-card-${idx}`} className="bg-[var(--bg-surface)] border border-[var(--border)] rounded-xl p-3.5 space-y-3 animate-pulse">
-                    <div className="flex items-center justify-between pb-2 border-b border-[var(--border)]">
-                      <div className="flex items-center gap-2">
-                        <div className="w-5 h-5 rounded bg-slate-200 dark:bg-[var(--border)]" />
-                        <div className="w-32 h-4 rounded bg-slate-200 dark:bg-[var(--border)]" />
-                      </div>
-                      <div className="w-16 h-5 rounded-full bg-slate-200 dark:bg-[var(--border)]" />
-                    </div>
-                    <div className="grid grid-cols-2 gap-2.5">
-                      <div className="space-y-1">
-                        <div className="w-14 h-2.5 rounded bg-slate-200 dark:bg-[var(--border)]" />
-                        <div className="w-20 h-3.5 rounded bg-slate-200 dark:bg-[var(--border)]" />
-                      </div>
-                      <div className="space-y-1">
-                        <div className="w-14 h-2.5 rounded bg-slate-200 dark:bg-[var(--border)]" />
-                        <div className="w-20 h-3.5 rounded bg-slate-200 dark:bg-[var(--border)]" />
-                      </div>
-                      <div className="space-y-1">
-                        <div className="w-14 h-2.5 rounded bg-slate-200 dark:bg-[var(--border)]" />
-                        <div className="w-24 h-3.5 rounded bg-slate-200 dark:bg-[var(--border)]" />
-                      </div>
-                      <div className="space-y-1">
-                        <div className="w-14 h-2.5 rounded bg-slate-200 dark:bg-[var(--border)]" />
-                        <div className="w-16 h-3.5 rounded bg-slate-200 dark:bg-[var(--border)]" />
-                      </div>
-                    </div>
-                  </div>
-                ))
+                <TableCardSkeleton count={Math.min(defaultItemsPerPage || 5, 5)} />
               ) : paginatedData.length > 0 ? (
                 paginatedData.map((row, rowIndex) => {
                   const currentKey = getRowKey(row, rowIndex);
@@ -1624,11 +1607,28 @@ export const DataTable = ({
                 })}
               </tr>
             </thead>
-            <tbody className="divide-y divide-[var(--border)] dark:divide-[#2D3748] bg-[var(--bg-surface)] dark:bg-[#111827]">
+            <tbody
+              aria-busy={loading ? 'true' : undefined}
+              className={`divide-y divide-[var(--border)] dark:divide-[#2D3748] bg-[var(--bg-surface)] dark:bg-[#111827] transition-opacity duration-150 ${
+                loading && data.length > 0 ? 'opacity-60 pointer-events-none' : ''
+              }`}
+            >
+              {loading && data.length > 0 && (
+                <tr>
+                  <td colSpan={columns.length} className="p-0 border-0">
+                    <div
+                      role="progressbar"
+                      aria-label="Updating table data"
+                      className="table-loading-bar h-0.5 w-full"
+                    />
+                  </td>
+                </tr>
+              )}
               {loading && data.length === 0 ? (
                 <TableSkeleton
                   rows={Math.min(defaultItemsPerPage || 5, 8)}
                   cols={columns.length}
+                  columns={columns}
                   density={density}
                   showBorders={showColumnBorders}
                 />

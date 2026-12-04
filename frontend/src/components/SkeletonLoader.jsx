@@ -1,8 +1,8 @@
 import React from 'react';
 
 /**
- * Base atomic Skeleton block with smooth shimmer effect
- * In dark mode, shimmers between #1F2630 and #2A323D (handled in index.css)
+ * Base atomic Skeleton block with compositor-friendly shimmer effect.
+ * Colors and reduced-motion behavior are driven by CSS tokens in index.css.
  */
 export const Skeleton = ({
   className = '',
@@ -13,62 +13,168 @@ export const Skeleton = ({
 }) => {
   return (
     <div
+      aria-hidden="true"
       className={`skeleton-shimmer ${width} ${height} ${rounded} ${className}`}
       style={style}
     />
   );
 };
 
+const TEXT_WIDTH_PRESETS = ['w-3/4', 'w-1/2', 'w-4/5', 'w-2/3', 'w-3/5'];
+const BADGE_ACCESSORS = new Set([
+  'status',
+  'final_result',
+  'result',
+  'role',
+  'ingestion_mode',
+  'severity',
+  'state'
+]);
+
 /**
- * TableSkeleton renders table rows with realistic cell width variations
+ * Resolve a realistic skeleton shape that mirrors the column's actual content type.
+ */
+const renderTableCellSkeleton = (col, rIdx, cIdx, density, delayStyle) => {
+  const accessor = col?.accessor;
+  const headerText = typeof col?.header === 'string' ? col.header.toLowerCase() : '';
+  const barHeight = density === 'compact' ? 'h-3.5' : 'h-4';
+
+  if (accessor === 'selection') {
+    return <Skeleton width="w-4" height="h-4" rounded="rounded" style={delayStyle} />;
+  }
+
+  if (accessor === 'sno' || (accessor === 'id' && headerText.startsWith('s.no'))) {
+    return <Skeleton width="w-6" height={barHeight} rounded="rounded" style={delayStyle} />;
+  }
+
+  if (accessor === 'actions' || accessor === 'action') {
+    return (
+      <div className="flex items-center gap-1.5">
+        <Skeleton width="w-7" height="h-7" rounded="rounded-lg" style={delayStyle} />
+        <Skeleton width="w-7" height="h-7" rounded="rounded-lg" style={delayStyle} />
+      </div>
+    );
+  }
+
+  if (BADGE_ACCESSORS.has(accessor)) {
+    const badgeWidth = (rIdx + cIdx) % 2 === 0 ? 'w-16' : 'w-20';
+    return (
+      <Skeleton
+        width={badgeWidth}
+        height={density === 'compact' ? 'h-5' : 'h-5.5'}
+        rounded="rounded-full"
+        style={delayStyle}
+      />
+    );
+  }
+
+  if (col?.align === 'right') {
+    const numWidth = (rIdx + cIdx) % 2 === 0 ? 'w-12' : 'w-16';
+    return <Skeleton width={numWidth} height={barHeight} rounded="rounded-md" style={delayStyle} />;
+  }
+
+  const widthClass = TEXT_WIDTH_PRESETS[(rIdx * 3 + cIdx) % TEXT_WIDTH_PRESETS.length];
+  return <Skeleton width={widthClass} height={barHeight} rounded="rounded-md" style={delayStyle} />;
+};
+
+/**
+ * TableSkeleton renders table rows matching DataTable's exact cell padding,
+ * column widths, alignments, and content shapes (badges, actions, numbers, text).
  */
 export const TableSkeleton = ({
   rows = 5,
   cols = 5,
+  columns = [],
   density = 'normal',
   showBorders = true
 }) => {
   const rowArray = Array.from({ length: rows });
-  const colArray = Array.from({ length: cols });
-
-  // Preset cell widths for a natural realistic look
-  const widthPresets = ['w-3/4', 'w-1/2', 'w-4/5', 'w-2/3', 'w-1/3', 'w-3/5'];
+  const colItems = columns.length > 0 ? columns : Array.from({ length: cols }, () => null);
+  const cellPadding = density === 'compact' ? 'px-2.5 py-1.5' : 'px-3 py-2';
 
   return (
     <>
-      {rowArray.map((_, rIdx) => (
-        <tr
-          key={`skel-row-${rIdx}`}
-          className={`border-b border-[var(--border)] ${
-            rIdx % 2 === 0 ? 'bg-[var(--bg-surface)]' : 'bg-[var(--bg-muted)]'
-          }`}
-        >
-          {colArray.map((_, cIdx) => {
-            const widthClass = widthPresets[(rIdx + cIdx) % widthPresets.length];
-            return (
-              <td
-                key={`skel-cell-${rIdx}-${cIdx}`}
-                className={`${
-                  density === 'compact' ? 'px-2.5 sm:px-3 py-2 sm:py-3' : 'px-3 sm:px-4 lg:px-6 py-2.5 sm:py-4'
-                } border-b border-[var(--border)] ${
-                  showBorders ? 'border-r border-[var(--border)]/60 last:border-r-0' : ''
-                }`}
-              >
-                <div className="flex items-center gap-2">
-                  {cIdx === 0 && (
-                    <Skeleton width="w-5" height="h-4" rounded="rounded" />
-                  )}
-                  <Skeleton
-                    width={widthClass}
-                    height={density === 'compact' ? 'h-3.5' : 'h-4'}
-                    rounded="rounded-md"
-                  />
-                </div>
-              </td>
-            );
-          })}
-        </tr>
-      ))}
+      {rowArray.map((_, rIdx) => {
+        const delayStyle = { '--skeleton-delay': `${Math.min(rIdx, 7) * 60}ms` };
+        const rowOpacity = rIdx >= rows - 2 && rows > 3 ? (rIdx === rows - 1 ? 'opacity-60' : 'opacity-80') : '';
+
+        return (
+          <tr
+            key={`skel-row-${rIdx}`}
+            aria-hidden="true"
+            className={`border-b border-[var(--border)] dark:border-[#2D3748] bg-[var(--bg-surface)] dark:bg-[#111827] ${rowOpacity}`}
+          >
+            {colItems.map((col, cIdx) => {
+              const alignClass =
+                col?.align === 'right'
+                  ? 'justify-end'
+                  : col?.align === 'center'
+                    ? 'justify-center'
+                    : 'justify-start';
+
+              return (
+                <td
+                  key={`skel-cell-${rIdx}-${cIdx}`}
+                  className={`${cellPadding} align-middle border-b border-[var(--border)] ${
+                    showBorders ? 'border-r border-[var(--border)] last:border-r-0' : ''
+                  }`}
+                  style={col?.cellStyle || col?.style || undefined}
+                >
+                  <div className={`flex items-center ${alignClass} min-h-[20px]`}>
+                    {renderTableCellSkeleton(col, rIdx, cIdx, density, delayStyle)}
+                  </div>
+                </td>
+              );
+            })}
+          </tr>
+        );
+      })}
+    </>
+  );
+};
+
+/**
+ * TableCardSkeleton renders mobile card loading placeholders using the shared shimmer.
+ */
+export const TableCardSkeleton = ({ count = 5 }) => {
+  return (
+    <>
+      {Array.from({ length: count }).map((_, idx) => {
+        const delayStyle = { '--skeleton-delay': `${Math.min(idx, 5) * 60}ms` };
+        return (
+          <div
+            key={`skel-card-${idx}`}
+            aria-hidden="true"
+            className="bg-[var(--bg-surface)] border border-[var(--border)] rounded-xl p-3.5 space-y-3"
+          >
+            <div className="flex items-center justify-between pb-2 border-b border-[var(--border)]">
+              <div className="flex items-center gap-2">
+                <Skeleton width="w-5" height="h-5" rounded="rounded" style={delayStyle} />
+                <Skeleton width="w-32" height="h-4" rounded="rounded-md" style={delayStyle} />
+              </div>
+              <Skeleton width="w-16" height="h-5" rounded="rounded-full" style={delayStyle} />
+            </div>
+            <div className="grid grid-cols-2 gap-2.5">
+              <div className="space-y-1.5">
+                <Skeleton width="w-14" height="h-2.5" style={delayStyle} />
+                <Skeleton width="w-20" height="h-3.5" style={delayStyle} />
+              </div>
+              <div className="space-y-1.5">
+                <Skeleton width="w-14" height="h-2.5" style={delayStyle} />
+                <Skeleton width="w-20" height="h-3.5" style={delayStyle} />
+              </div>
+              <div className="space-y-1.5">
+                <Skeleton width="w-14" height="h-2.5" style={delayStyle} />
+                <Skeleton width="w-24" height="h-3.5" style={delayStyle} />
+              </div>
+              <div className="space-y-1.5">
+                <Skeleton width="w-14" height="h-2.5" style={delayStyle} />
+                <Skeleton width="w-16" height="h-3.5" style={delayStyle} />
+              </div>
+            </div>
+          </div>
+        );
+      })}
     </>
   );
 };
