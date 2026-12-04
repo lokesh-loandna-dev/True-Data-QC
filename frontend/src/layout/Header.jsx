@@ -158,17 +158,23 @@ const Header = () => {
   }, [navLinks, user]);
 
   const updateIndicator = useCallback((shouldAnimate) => {
+    const navEl = navRef.current;
     const activeLink = navLinks.find(
       (link) => effectivePath === link.path || effectivePath.startsWith(link.path + '/')
     );
     const activeEl = activeLink ? tabRefs.current.get(activeLink.path) : null;
-    if (!activeEl) {
+    if (!navEl || !activeEl) {
       setIndicatorStyle((prev) => (prev.visible ? { ...prev, visible: false } : prev));
       return;
     }
 
-    const left = activeEl.offsetLeft;
-    const width = activeEl.offsetWidth;
+    const labelEl = activeEl.querySelector('span') || activeEl;
+    const navRect = navEl.getBoundingClientRect();
+    const linkRect = activeEl.getBoundingClientRect();
+    const labelRect = labelEl.getBoundingClientRect();
+    const width = labelRect.width;
+    const center = (linkRect.left + linkRect.width / 2) - navRect.left + navEl.scrollLeft;
+    const left = center - width / 2;
     const animate = shouldAnimate && hasMeasuredIndicator.current;
     hasMeasuredIndicator.current = true;
     setIndicatorStyle({ left, width, visible: true, animate });
@@ -180,10 +186,33 @@ const Header = () => {
 
   useEffect(() => {
     const navEl = navRef.current;
-    if (!navEl || typeof ResizeObserver === 'undefined') return;
-    const ro = new ResizeObserver(() => updateIndicator(false));
-    ro.observe(navEl);
-    return () => ro.disconnect();
+    if (!navEl) return;
+
+    let ro = null;
+    if (typeof ResizeObserver !== 'undefined') {
+      ro = new ResizeObserver(() => updateIndicator(false));
+      ro.observe(navEl);
+      tabRefs.current.forEach((el) => {
+        if (el) ro.observe(el);
+      });
+    }
+
+    let cancelled = false;
+    const handleFontLoaded = () => {
+      if (!cancelled) updateIndicator(false);
+    };
+    if (typeof document !== 'undefined' && document.fonts) {
+      document.fonts.ready.then(handleFontLoaded).catch(() => {});
+      document.fonts.addEventListener?.('loadingdone', handleFontLoaded);
+    }
+
+    return () => {
+      cancelled = true;
+      ro?.disconnect();
+      if (typeof document !== 'undefined' && document.fonts) {
+        document.fonts.removeEventListener?.('loadingdone', handleFontLoaded);
+      }
+    };
   }, [updateIndicator]);
 
   const renderLogo = (imgClassName) => (
@@ -249,19 +278,20 @@ const Header = () => {
                       : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-elevated)] font-normal'
                   }`}
                 >
-                  <span>{link.name}</span>
+                  <span className="inline-block">{link.name}</span>
                 </Link>
               );
             })}
-            {/* GPU-composited sliding active tab indicator (transform-only, zero layout thrash) */}
+            {/* Sliding active tab indicator (exact text width, immune to DPI scaleX rounding) */}
             {indicatorStyle.visible && (
               <div
                 aria-hidden="true"
-                className="pointer-events-none absolute bottom-0 left-0 w-[1px] h-[3px] bg-[var(--primary)] origin-left will-change-transform motion-reduce:transition-none"
+                className="pointer-events-none absolute bottom-0 left-0 h-[3px] bg-[var(--primary)] rounded-t-sm will-change-transform motion-reduce:transition-none"
                 style={{
-                  transform: `translate3d(${indicatorStyle.left}px, 0, 0) scaleX(${indicatorStyle.width})`,
+                  width: `${indicatorStyle.width}px`,
+                  transform: `translate3d(${indicatorStyle.left}px, 0, 0)`,
                   transition: indicatorStyle.animate
-                    ? 'transform 160ms cubic-bezier(0.22, 1, 0.36, 1)'
+                    ? 'transform 160ms cubic-bezier(0.22, 1, 0.36, 1), width 160ms cubic-bezier(0.22, 1, 0.36, 1)'
                     : 'none',
                 }}
               />
@@ -457,7 +487,7 @@ const Header = () => {
                         <span className={isActive ? 'text-[var(--primary)]' : 'text-[var(--text-secondary)]'}>
                           {link.icon}
                         </span>
-                        <span>{link.name}</span>
+                        <span className="inline-block">{link.name}</span>
                       </Link>
                     );
                   })}
