@@ -921,15 +921,17 @@ const DashboardPage = () => {
         accessor: 'ingestion_mode',
         sortable: true,
         align: 'center',
+        width: '130px',
+        cellClassName: 'whitespace-nowrap',
         render: (pkg) => {
           const mode = (pkg.ingestion_mode || '').toLowerCase();
           const isJunior = mode.includes('junior') || (pkg.uploader_role || '').toLowerCase().includes('junior');
           return isJunior ? (
-            <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-semibold bg-blue-50 text-blue-700 border border-blue-200/60">
+            <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-semibold whitespace-nowrap bg-blue-50 text-blue-700 border border-blue-200/60 dark:bg-[rgba(56,189,248,0.15)] dark:text-[#7DD3FC] dark:border-[rgba(56,189,248,0.3)]">
               Junior-UW
             </span>
           ) : (
-            <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-semibold bg-teal-50 text-teal-700 border border-teal-200/60">
+            <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-semibold whitespace-nowrap bg-teal-50 text-teal-700 border border-teal-200/60 dark:bg-[rgba(45,212,191,0.15)] dark:text-[#5EEAD4] dark:border-[rgba(45,212,191,0.3)]">
               Pre-UW
             </span>
           );
@@ -1225,7 +1227,7 @@ const DashboardPage = () => {
     return (
       <div className="flex items-center gap-2 sm:gap-2.5 flex-wrap">
         {/* Date Range Picker Container */}
-        <div className="inline-flex items-center bg-[var(--bg-elevated)] border border-[var(--border)] hover:border-[var(--border-strong)] rounded-lg shadow-2xs h-9 px-2 gap-1 sm:gap-1.5 transition-colors shrink-0 max-w-full overflow-x-auto">
+        <div className="inline-flex items-center bg-[var(--bg-elevated)] border border-[var(--border)] dark:border-[#334155] hover:border-[var(--border-strong)] focus-within:border-[#38BDF8] focus-within:ring-2 focus-within:ring-[#38BDF8]/25 rounded-lg shadow-2xs h-9 px-2 gap-1 sm:gap-1.5 transition-all shrink-0 max-w-full overflow-x-auto">
           <svg className="w-3.5 h-3.5 text-[var(--text-secondary)] shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor">
             <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z" />
           </svg>
@@ -1236,7 +1238,7 @@ const DashboardPage = () => {
               value={fromDate}
               onChange={handleFromDateChange}
               max={toDate || undefined}
-              className="bg-transparent border-0 p-0 text-[11px] sm:text-xs font-mono text-[var(--text-primary)] focus:outline-none focus:ring-0 cursor-pointer w-[100px] sm:w-[118px]"
+              className="bg-transparent border-0 p-0 text-[11px] sm:text-xs font-mono text-[var(--text-primary)] focus:outline-none focus:ring-1 focus:ring-[#38BDF8] rounded cursor-pointer w-[100px] sm:w-[118px]"
               title="From Date"
             />
             <span className="text-[var(--text-disabled)] mx-0.5 sm:mx-1 select-none font-medium">→</span>
@@ -1246,18 +1248,18 @@ const DashboardPage = () => {
               value={toDate}
               onChange={handleToDateChange}
               min={fromDate || undefined}
-              className="bg-transparent border-0 p-0 text-[11px] sm:text-xs font-mono text-[var(--text-primary)] focus:outline-none focus:ring-0 cursor-pointer w-[100px] sm:w-[118px]"
+              className="bg-transparent border-0 p-0 text-[11px] sm:text-xs font-mono text-[var(--text-primary)] focus:outline-none focus:ring-1 focus:ring-[#38BDF8] rounded cursor-pointer w-[100px] sm:w-[118px]"
               title="To Date"
             />
           </div>
 
-          <div className="h-4 w-px bg-[var(--border)] mx-0.5"></div>
+          <div className="h-4 w-px bg-[var(--border)] dark:bg-[#334155] mx-0.5"></div>
 
           {/* Quick Presets Dropdown */}
           <select
             value={selectedPreset}
             onChange={(e) => handlePresetSelect(e.target.value)}
-            className="bg-transparent border-0 py-0 pl-1 pr-5 text-xs font-medium text-[var(--text-primary)] focus:outline-none focus:ring-0 cursor-pointer"
+            className="bg-transparent border-0 py-0 pl-1 pr-5 text-xs font-medium text-[var(--text-primary)] focus:outline-none focus:ring-1 focus:ring-[#38BDF8] rounded cursor-pointer"
             aria-label="Date range quick presets"
           >
             <option value="" className="bg-[var(--bg-elevated)] text-[var(--text-primary)]">All</option>
@@ -1287,14 +1289,14 @@ const DashboardPage = () => {
         </div>
 
         {/* Action Utilities Group */}
-        <div className="flex items-center gap-1.5 shrink-0">
+        <div className="flex items-center gap-2 shrink-0">
           {/* Export Button */}
           <Tooltip text={isFiltered ? `Export ${count} filtered package(s) to Excel` : 'Export packages to Excel'} position="bottom">
             <button
               type="button"
               onClick={handleExportPackages}
               disabled={loading || exportLoading || count === 0}
-              className="h-9 px-2.5 inline-flex items-center justify-center gap-1.5 border border-[var(--border)] bg-[var(--bg-surface)] hover:bg-[var(--success-bg)] hover:border-[var(--success)]/40 text-[var(--success)] disabled:opacity-50 disabled:cursor-not-allowed font-medium rounded-lg text-xs transition-all shadow-2xs hover:shadow-xs cursor-pointer select-none whitespace-nowrap"
+              className="h-9 px-2.5 inline-flex items-center justify-center gap-1.5 border border-[var(--border)] dark:border-[#334155] bg-[var(--bg-surface)] hover:bg-[var(--success-bg)] hover:border-[var(--success)]/40 text-[var(--success)] disabled:opacity-50 disabled:cursor-not-allowed font-medium rounded-lg text-xs transition-all shadow-2xs hover:shadow-xs cursor-pointer select-none whitespace-nowrap"
               aria-label="Export to Excel"
             >
               <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
@@ -1314,7 +1316,7 @@ const DashboardPage = () => {
                 type="button"
                 onClick={() => setShowDeleteAllModal(true)}
                 disabled={loading || packages.length === 0}
-                className="h-9 px-2.5 inline-flex items-center justify-center gap-1.5 border border-[var(--border)] bg-[var(--bg-surface)] hover:bg-[var(--error-bg)] hover:border-[var(--error)]/40 text-[var(--error)] disabled:opacity-50 disabled:cursor-not-allowed font-medium rounded-lg text-xs transition-all shadow-2xs hover:shadow-xs cursor-pointer select-none whitespace-nowrap"
+                className="h-9 px-2.5 inline-flex items-center justify-center gap-1.5 border border-[var(--border)] bg-[var(--bg-surface)] hover:bg-[var(--error-bg)] hover:border-[var(--error)]/40 text-[var(--error)] dark:bg-[rgba(239,68,68,0.12)] dark:text-[#F87171] dark:border-[rgba(239,68,68,0.3)] dark:hover:bg-[rgba(239,68,68,0.2)] dark:hover:border-[rgba(239,68,68,0.45)] disabled:opacity-50 disabled:cursor-not-allowed font-medium rounded-lg text-xs transition-all shadow-2xs hover:shadow-xs cursor-pointer select-none whitespace-nowrap"
                 aria-label="Delete All Packages"
               >
                 <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
@@ -1330,7 +1332,7 @@ const DashboardPage = () => {
               type="button"
               onClick={fetchPackages}
               disabled={loading}
-              className="w-9 h-9 inline-flex items-center justify-center border border-[var(--border)] bg-[var(--bg-surface)] hover:bg-[var(--bg-elevated)] hover:border-[var(--border-strong)] disabled:opacity-50 text-[var(--text-secondary)] hover:text-[var(--text-primary)] font-medium rounded-lg transition-all shadow-2xs hover:shadow-xs cursor-pointer select-none"
+              className="w-9 h-9 inline-flex items-center justify-center border border-[var(--border)] dark:border-[#334155] bg-[var(--bg-surface)] hover:bg-[var(--bg-elevated)] hover:border-[var(--border-strong)] disabled:opacity-50 text-[var(--text-secondary)] hover:text-[var(--text-primary)] font-medium rounded-lg transition-all shadow-2xs hover:shadow-xs cursor-pointer select-none"
               aria-label="Refresh Packages"
             >
               <svg className={`w-3.5 h-3.5 text-current ${loading ? 'animate-spin' : ''}`} fill="none" viewBox="0 0 24 24" stroke="currentColor">

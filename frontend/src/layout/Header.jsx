@@ -132,16 +132,16 @@ const Header = () => {
   }
 
   const renderLogo = (imgClassName) => (
-    <Link to="/dashboard" aria-label="Go to Dashboard" className="flex items-center">
+    <Link to="/dashboard" aria-label="Go to Dashboard" className="flex items-center px-1 overflow-visible">
       <img
         src={isDark ? logoLight : logoDark}
         alt="LoanDNA Logo"
-        className={imgClassName}
+        className={`${imgClassName} object-contain object-left ${isDark ? 'brightness-110 contrast-110' : ''}`}
         onError={(e) => {
           e.target.style.display = 'none';
           if (e.target.parentElement) {
             const h2 = document.createElement('h2');
-            h2.style.color = 'var(--primary)';
+            h2.style.color = isDark ? '#F8FAFC' : 'var(--primary)';
             h2.style.margin = '0';
             h2.style.fontSize = '20px';
             h2.style.fontWeight = 'bold';
@@ -155,11 +155,11 @@ const Header = () => {
 
   return (
     <>
-      <header className="w-full h-[60px] bg-[var(--bg-header)] border-b border-[var(--border)] shadow-sm flex items-center px-3 sm:px-6 justify-between z-40 fixed top-0 left-0 transition-colors duration-200">
+      <header className="w-full h-[60px] bg-[var(--bg-header)] border-b border-[var(--border)] shadow-sm flex items-center px-4 sm:px-6 justify-between z-40 fixed top-0 left-0 transition-colors duration-200">
         {/* Left Side: Brand Logo & Desktop Navigation */}
         <div className="flex items-center space-x-3 sm:space-x-6 lg:space-x-8 h-full flex-1 min-w-0 mr-2 sm:mr-4">
           {/* Logo area */}
-          <div className="flex items-center pr-3 sm:pr-6 lg:pr-8 md:border-r border-[var(--border)] h-full cursor-pointer flex-shrink-0">
+          <div className="flex items-center px-1 sm:px-2 pr-4 sm:pr-6 lg:pr-8 md:border-r border-[var(--border)] h-full cursor-pointer flex-shrink-0 overflow-visible">
             {renderLogo("h-[28px] sm:h-[35px] w-auto flex-shrink-0 transition-opacity duration-200")}
           </div>
 
@@ -216,7 +216,7 @@ const Header = () => {
               className="flex items-center space-x-2 sm:space-x-3 p-1.5 rounded-lg hover:bg-[var(--bg-elevated)] transition-colors focus:outline-none cursor-pointer"
               aria-label="User account menu"
             >
-              <div className="w-8 h-8 rounded-full bg-[var(--primary)] text-white flex items-center justify-center font-bold text-sm shadow-sm font-creato">
+              <div className="w-8 h-8 rounded-full bg-[var(--primary)] dark:bg-[#0284C7] text-white flex items-center justify-center font-bold text-sm shadow-sm font-creato">
                 {(user?.username || 'U').charAt(0).toUpperCase()}
               </div>
               <div className="hidden md:flex flex-col text-left">

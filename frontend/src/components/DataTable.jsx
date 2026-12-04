@@ -1167,7 +1167,7 @@ export const DataTable = ({
                   placeholder="Search all columns..."
                   value={searchTerm}
                   onChange={(e) => setSearchTerm(e.target.value)}
-                  className={`w-full pl-9 pr-8 ${density === 'compact' ? 'h-8 text-xs' : 'h-9 text-xs'} bg-[var(--bg-elevated)] border border-[var(--border)] hover:border-[var(--border-strong)] text-[var(--text-primary)] placeholder:text-[var(--text-disabled)] rounded-lg shadow-2xs focus:outline-none focus:border-[var(--focus-ring)] focus:ring-2 focus:ring-[var(--focus-ring)]/20 transition-all`}
+                  className={`w-full pl-9 pr-8 ${density === 'compact' ? 'h-8 text-xs' : 'h-9 text-xs'} bg-[var(--bg-elevated)] border border-[var(--border)] dark:border-[#334155] hover:border-[var(--border-strong)] text-[var(--text-primary)] placeholder:text-[var(--text-disabled)] rounded-lg shadow-2xs focus:outline-none focus:border-[#38BDF8] focus:ring-2 focus:ring-[#38BDF8]/25 transition-all`}
                 />
                 <svg
                   className="w-4 h-4 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none"
@@ -1465,8 +1465,8 @@ export const DataTable = ({
               DESKTOP & LAPTOP TABLE VIEW (>= md breakpoints)
              ═══════════════════════════════════════════════════════════ */}
           <table className="hidden md:table w-full text-left border-separate border-spacing-0 border-b border-[var(--border)] min-w-[720px] sm:min-w-[850px] lg:min-w-[950px]">
-            <thead className="sticky top-0 z-20 bg-[#24a1dd] shadow-xs">
-              <tr className="bg-[#24a1dd] text-white text-xs sm:text-sm border-b border-[#1b8ec5]">
+            <thead className="sticky top-0 z-20 bg-[#24a1dd] dark:bg-[#1E293B] shadow-xs">
+              <tr className="bg-[#24a1dd] dark:bg-[#1E293B] text-white dark:text-[#E2E8F0] text-xs sm:text-sm border-b border-[#1b8ec5] dark:border-[#334155]">
                 {columns.map((col, index) => {
                   const key = getColumnKey(col, index);
                   const filterable = isColumnFilterable(col);
@@ -1513,17 +1513,17 @@ export const DataTable = ({
                       onDragLeave={handleHeaderDragLeave}
                       onDrop={(e) => isColReorderable && handleHeaderDrop(e, index)}
                       onDragEnd={handleHeaderDragEnd}
-                      className={`group/th sticky top-0 ${activeModalKey === key ? 'z-[999]' : 'z-20'} ${density === 'compact' ? 'px-2.5 py-1.5 text-[11px] sm:text-xs' : 'px-3 py-2 text-xs sm:text-sm'} font-semibold transition-colors bg-[#24a1dd] text-white hover:bg-[#1e8ec5] ${showColumnBorders ? 'border-r border-[#1a8bc0]' : ''} border-b border-[#1b8ec5] ${isDraggingThis ? 'opacity-40 bg-[#1b8ec5]' : ''} ${isOverThis && dragOverSide === 'left' ? 'border-l-4 border-l-white bg-[#1e8ec5]' : ''} ${isOverThis && dragOverSide === 'right' ? 'border-r-4 border-r-white bg-[#1e8ec5]' : ''} ${col.headerClassName || ''}`}
+                      className={`group/th sticky top-0 ${activeModalKey === key ? 'z-[999]' : 'z-20'} ${density === 'compact' ? 'px-2.5 py-1.5 text-[11px] sm:text-xs' : 'px-3 py-2 text-xs sm:text-sm'} font-semibold transition-colors bg-[#24a1dd] dark:bg-[#1E293B] text-white dark:text-[#E2E8F0] hover:bg-[#1e8ec5] dark:hover:bg-[#263548] ${showColumnBorders ? 'border-r border-[#1a8bc0] dark:border-[#334155]' : ''} border-b border-[#1b8ec5] dark:border-[#334155] ${isDraggingThis ? 'opacity-40 bg-[#1b8ec5] dark:bg-[#334155]' : ''} ${isOverThis && dragOverSide === 'left' ? 'border-l-4 border-l-white dark:border-l-[#38BDF8] bg-[#1e8ec5] dark:bg-[#263548]' : ''} ${isOverThis && dragOverSide === 'right' ? 'border-r-4 border-r-white dark:border-r-[#38BDF8] bg-[#1e8ec5] dark:bg-[#263548]' : ''} ${col.headerClassName || ''}`}
                       style={{ width: col.width || 'auto', ...(col.style || {}), ...(activeModalKey === key ? { zIndex: 999 } : {}) }}
                     >
                       <div className={`flex items-center justify-between gap-1.5 ${col.align === 'right' ? 'justify-end' : col.align === 'center' ? 'justify-center' : 'justify-start'}`}>
                         <div
-                          className={`flex items-center gap-1 truncate ${col.sortable ? 'cursor-pointer select-none hover:text-white/80' : ''}`}
+                          className={`flex items-center gap-1 truncate ${col.sortable ? 'cursor-pointer select-none hover:text-white/80 dark:hover:text-[#38BDF8]' : ''}`}
                           onClick={() => col.sortable && col.accessor ? handleSort(col.accessor) : null}
                         >
                           {isColReorderable && (
                             <span
-                              className="text-white/60 hover:text-white opacity-0 group-hover/th:opacity-100 transition-opacity cursor-grab active:cursor-grabbing p-0.5 -ml-1 flex-shrink-0"
+                              className="text-white/60 dark:text-[#94A3B8] hover:text-white dark:hover:text-[#F8FAFC] opacity-0 group-hover/th:opacity-100 transition-opacity cursor-grab active:cursor-grabbing p-0.5 -ml-1 flex-shrink-0"
                               title="Drag column to change order"
                               data-no-drag="false"
                             >
@@ -1541,7 +1541,7 @@ export const DataTable = ({
                             <Tooltip text={col.headerTooltip || col.tooltip} position="top">
                               <span
                                 onClick={(e) => e.stopPropagation()}
-                                className="inline-flex items-center justify-center text-white/70 hover:text-white transition-colors cursor-help p-0.5"
+                                className="inline-flex items-center justify-center text-white/70 dark:text-[#94A3B8] hover:text-white dark:hover:text-[#F8FAFC] transition-colors cursor-help p-0.5"
                                 aria-label="Information"
                               >
                                 <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
@@ -1552,8 +1552,8 @@ export const DataTable = ({
                           )}
                           {col.sortable && (
                             <div className="flex flex-col text-[10px] leading-none opacity-70 ml-0.5 flex-shrink-0">
-                              <span className={sortConfig.key === col.accessor && sortConfig.direction === 'asc' ? 'text-white opacity-100 font-bold' : 'text-white/50'}>▲</span>
-                              <span className={sortConfig.key === col.accessor && sortConfig.direction === 'desc' ? 'text-white opacity-100 font-bold' : 'text-white/50'}>▼</span>
+                              <span className={sortConfig.key === col.accessor && sortConfig.direction === 'asc' ? 'text-white dark:text-[#38BDF8] opacity-100 font-bold' : 'text-white/50 dark:text-[#94A3B8]/50'}>▲</span>
+                              <span className={sortConfig.key === col.accessor && sortConfig.direction === 'desc' ? 'text-white dark:text-[#38BDF8] opacity-100 font-bold' : 'text-white/50 dark:text-[#94A3B8]/50'}>▼</span>
                             </div>
                           )}
                         </div>
@@ -1569,8 +1569,8 @@ export const DataTable = ({
                                 setActiveModalKey(activeModalKey === key ? null : key);
                               }}
                               className={`p-1 rounded-md transition-all cursor-pointer flex items-center justify-center gap-1 ${hasFilter
-                                  ? 'bg-white text-[#24a1dd] shadow-xs hover:bg-white/90'
-                                  : 'text-white/80 hover:text-white hover:bg-white/20'
+                                  ? 'bg-white text-[#24a1dd] dark:bg-[#38BDF8]/20 dark:text-[#38BDF8] shadow-xs hover:bg-white/90 dark:hover:bg-[#38BDF8]/30'
+                                  : 'text-white/80 dark:text-[#94A3B8] hover:text-white dark:hover:text-[#F8FAFC] hover:bg-white/20 dark:hover:bg-[#334155]/60'
                                 }`}
                               title={
                                 hasFilter
@@ -1586,7 +1586,7 @@ export const DataTable = ({
                                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M3 4a1 1 0 011-1h16a1 1 0 011 1v2.586a1 1 0 01-.293.707l-6.414 6.414a1 1 0 00-.293.707V17l-4 4v-6.586a1 1 0 00-.293-.707L3.293 7.293A1 1 0 013 6.586V4z" />
                               </svg>
                               {hasFilter && badgeContent !== null && (
-                                <span className="text-[10px] font-bold bg-[#24a1dd] text-white px-1 rounded-full leading-none min-w-[14px] text-center font-mono">
+                                <span className="text-[10px] font-bold bg-[#24a1dd] dark:bg-[#0284C7] text-white px-1 rounded-full leading-none min-w-[14px] text-center font-mono">
                                   {badgeContent}
                                 </span>
                               )}
@@ -1613,7 +1613,7 @@ export const DataTable = ({
                 })}
               </tr>
             </thead>
-            <tbody className="divide-y divide-[var(--border)] bg-[var(--bg-surface)]">
+            <tbody className="divide-y divide-[var(--border)] dark:divide-[#2D3748] bg-[var(--bg-surface)] dark:bg-[#111827]">
               {loading && data.length === 0 ? (
                 <TableSkeleton
                   rows={Math.min(defaultItemsPerPage || 5, 8)}
@@ -1630,10 +1630,9 @@ export const DataTable = ({
                     <React.Fragment key={currentKey}>
                       <tr
                         onClick={(e) => handleRowClick(row, rowIndex, e)}
-                        className={`group transition-colors duration-150 border-b border-[var(--border)] ${rowIndex % 2 === 1 ? 'dark:bg-[var(--bg-muted)]' : 'dark:bg-[var(--bg-surface)]'
-                          } ${isExpanded
+                        className={`group transition-colors duration-150 border-b border-[var(--border)] dark:border-[#2D3748] dark:bg-[#111827] ${isExpanded
                             ? 'bg-sky-50/40 dark:bg-[var(--primary-soft)] border-b-0'
-                            : 'hover:bg-[#24A1DD]/[0.03] dark:hover:bg-[rgba(255,255,255,0.04)]'
+                            : 'hover:bg-[#24A1DD]/[0.03] dark:hover:bg-[#1E293B]'
                           } ${(expandOnRowClick || onRowClick) ? 'cursor-pointer' : ''}`}
                       >
                         {columns.map((col, colIndex) => (
@@ -1682,15 +1681,15 @@ export const DataTable = ({
 
         {/* Pagination */}
         {pagination && totalEntries > 0 && (
-          <div className={`px-3 sm:px-6 ${density === 'compact' ? 'py-2 sm:py-2.5 text-xs' : 'py-2.5 sm:py-3 text-xs sm:text-sm'} border-t border-slate-200 dark:border-[var(--border)] flex flex-col sm:flex-row items-center justify-between bg-slate-50 dark:bg-[var(--bg-elevated)] gap-2.5 sm:gap-3 flex-shrink-0 text-slate-600 dark:text-[var(--text-primary)]`}>
+          <div className={`px-3 sm:px-6 ${density === 'compact' ? 'py-2 sm:py-2.5 text-xs' : 'py-2.5 sm:py-3 text-xs sm:text-sm'} border-t border-slate-200 dark:border-[#2D3748] flex flex-col sm:flex-row items-center justify-between bg-slate-50 dark:bg-[#1E293B] gap-2.5 sm:gap-3 flex-shrink-0 text-slate-600 dark:text-[#F8FAFC]`}>
             {/* Mobile-optimized Pagination Bar: Top Row on mobile (entries per page + range info) */}
-            <div className="w-full sm:w-auto flex items-center justify-between sm:justify-start gap-2 text-xs sm:text-sm text-slate-600 dark:text-[var(--text-secondary)]">
+            <div className="w-full sm:w-auto flex items-center justify-between sm:justify-start gap-2 text-xs sm:text-sm text-slate-600 dark:text-[#94A3B8]">
               <div className="flex items-center gap-1.5 sm:gap-2">
                 <span className="text-[11px] sm:text-xs">Show</span>
                 <select
                   value={itemsPerPage}
                   onChange={(e) => handleItemsPerPageChange(Number(e.target.value))}
-                  className="border border-[var(--border-strong)] rounded-lg px-2 py-1 focus:outline-none focus:ring-1 focus:ring-[var(--focus-ring)] bg-[var(--bg-surface)] text-[var(--text-primary)] text-xs font-medium cursor-pointer"
+                  className="border border-[var(--border-strong)] dark:border-[#334155] rounded-lg px-2 py-1 focus:outline-none focus:ring-1 focus:ring-[#38BDF8] bg-[var(--bg-surface)] dark:bg-[#111827] text-[var(--text-primary)] text-xs font-medium cursor-pointer"
                   aria-label="Rows per page"
                 >
                   {itemsPerPageOptions.map(opt => (
@@ -1708,7 +1707,7 @@ export const DataTable = ({
 
             {/* Bottom Row on mobile: Desktop range info + Navigation Buttons */}
             <div className="w-full sm:w-auto flex items-center justify-between sm:justify-end gap-2 sm:gap-4">
-              <span className="hidden sm:inline text-xs sm:text-sm text-slate-600 dark:text-[var(--text-secondary)]">
+              <span className="hidden sm:inline text-xs sm:text-sm text-slate-600 dark:text-[#94A3B8]">
                 Showing <strong>{((currentPage - 1) * itemsPerPage) + 1}</strong> to <strong>{Math.min(currentPage * itemsPerPage, totalEntries)}</strong> of <strong>{totalEntries}</strong> entries
               </span>
 
@@ -1719,7 +1718,7 @@ export const DataTable = ({
                     type="button"
                     onClick={() => handlePageChange(1)}
                     disabled={currentPage === 1}
-                    className="h-8 px-2 rounded-lg border border-slate-300 dark:border-[var(--border-strong)] text-slate-600 dark:text-[var(--text-primary)] bg-[var(--bg-surface)] hover:bg-slate-100 dark:hover:bg-[var(--bg-muted)] disabled:opacity-40 disabled:cursor-not-allowed transition-colors cursor-pointer flex items-center justify-center text-xs font-medium"
+                    className="h-8 px-2 rounded-lg border border-slate-300 dark:border-[#334155] text-slate-600 dark:text-[#F8FAFC] bg-[var(--bg-surface)] dark:bg-[#111827] hover:bg-slate-100 dark:hover:bg-[#1E293B] disabled:opacity-40 disabled:cursor-not-allowed transition-colors cursor-pointer flex items-center justify-center text-xs font-medium"
                     aria-label="First page"
                   >
                     <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2.5}>
@@ -1733,7 +1732,7 @@ export const DataTable = ({
                     type="button"
                     onClick={() => handlePageChange(Math.max(1, currentPage - 1))}
                     disabled={currentPage === 1}
-                    className="h-8 px-2.5 sm:px-3 rounded-lg border border-slate-300 dark:border-[var(--border-strong)] text-slate-600 dark:text-[var(--text-primary)] bg-[var(--bg-surface)] hover:bg-slate-100 dark:hover:bg-[var(--bg-muted)] disabled:opacity-40 disabled:cursor-not-allowed transition-colors cursor-pointer flex items-center justify-center gap-1 text-xs font-semibold"
+                    className="h-8 px-2.5 sm:px-3 rounded-lg border border-slate-300 dark:border-[#334155] text-slate-600 dark:text-[#F8FAFC] bg-[var(--bg-surface)] dark:bg-[#111827] hover:bg-slate-100 dark:hover:bg-[#1E293B] disabled:opacity-40 disabled:cursor-not-allowed transition-colors cursor-pointer flex items-center justify-center gap-1 text-xs font-semibold"
                     aria-label="Previous page"
                   >
                     <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2.5}>
@@ -1744,7 +1743,7 @@ export const DataTable = ({
                 </Tooltip>
 
                 {/* Page indicator pill */}
-                <div className="flex items-center justify-center min-w-[70px] sm:min-w-[80px] h-8 px-2.5 rounded-lg bg-[var(--primary)] text-white text-xs sm:text-sm font-bold shadow-2xs select-none">
+                <div className="flex items-center justify-center min-w-[70px] sm:min-w-[80px] h-8 px-2.5 rounded-lg bg-[var(--primary)] dark:bg-[#0284C7] text-white text-xs sm:text-sm font-bold shadow-2xs select-none">
                   <span>Page {currentPage} of {totalPages || 1}</span>
                 </div>
 
@@ -1753,7 +1752,7 @@ export const DataTable = ({
                     type="button"
                     onClick={() => handlePageChange(Math.min(totalPages, currentPage + 1))}
                     disabled={currentPage >= totalPages}
-                    className="h-8 px-2.5 sm:px-3 rounded-lg border border-slate-300 dark:border-[var(--border-strong)] text-slate-600 dark:text-[var(--text-primary)] bg-[var(--bg-surface)] hover:bg-slate-100 dark:hover:bg-[var(--bg-muted)] disabled:opacity-40 disabled:cursor-not-allowed transition-colors cursor-pointer flex items-center justify-center gap-1 text-xs font-semibold"
+                    className="h-8 px-2.5 sm:px-3 rounded-lg border border-slate-300 dark:border-[#334155] text-slate-600 dark:text-[#F8FAFC] bg-[var(--bg-surface)] dark:bg-[#111827] hover:bg-slate-100 dark:hover:bg-[#1E293B] disabled:opacity-40 disabled:cursor-not-allowed transition-colors cursor-pointer flex items-center justify-center gap-1 text-xs font-semibold"
                     aria-label="Next page"
                   >
                     <span className="hidden xs:inline">Next</span>
@@ -1768,7 +1767,7 @@ export const DataTable = ({
                     type="button"
                     onClick={() => handlePageChange(totalPages)}
                     disabled={currentPage >= totalPages}
-                    className="h-8 px-2 rounded-lg border border-slate-300 dark:border-[var(--border-strong)] text-slate-600 dark:text-[var(--text-primary)] bg-[var(--bg-surface)] hover:bg-slate-100 dark:hover:bg-[var(--bg-muted)] disabled:opacity-40 disabled:cursor-not-allowed transition-colors cursor-pointer flex items-center justify-center text-xs font-medium"
+                    className="h-8 px-2 rounded-lg border border-slate-300 dark:border-[#334155] text-slate-600 dark:text-[#F8FAFC] bg-[var(--bg-surface)] dark:bg-[#111827] hover:bg-slate-100 dark:hover:bg-[#1E293B] disabled:opacity-40 disabled:cursor-not-allowed transition-colors cursor-pointer flex items-center justify-center text-xs font-medium"
                     aria-label="Last page"
                   >
                     <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2.5}>
