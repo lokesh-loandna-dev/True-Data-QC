@@ -1424,7 +1424,7 @@ const DashboardPage = () => {
 
   return (
     <div className="h-[100dvh] flex flex-col bg-[var(--bg-app)] text-[var(--text-primary)] overflow-hidden pt-[60px] transition-colors duration-200">
-      <main className="flex-1 flex flex-col min-h-0 max-w-7xl mx-auto w-full px-3 sm:px-6 lg:px-8 py-3.5 sm:py-6">
+      <main className="flex-1 flex flex-col min-h-0 max-w-7xl 2xl:max-w-[1920px] mx-auto w-full px-3 sm:px-6 lg:px-8 py-3.5 sm:py-6">
         {/* Dashboard Main Area / Saved Packages DataTable */}
         <div className="flex-1 flex flex-col min-h-0 overflow-hidden">
           <div className="mb-3 sm:mb-4 flex-shrink-0 flex items-center justify-between gap-3">

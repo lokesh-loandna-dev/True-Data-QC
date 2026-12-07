@@ -271,7 +271,7 @@ export const UploadSkeleton = () => {
 export const PageContentSkeleton = () => {
   return (
     <div className="h-[100dvh] flex flex-col bg-[var(--bg-app)] overflow-hidden pt-[60px]">
-      <main className="flex-1 flex flex-col min-h-0 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-6 space-y-4">
+      <main className="flex-1 flex flex-col min-h-0 max-w-7xl 2xl:max-w-[1920px] w-full mx-auto px-4 sm:px-6 lg:px-8 py-6 space-y-4">
         <div className="flex justify-between items-center flex-shrink-0">
           <div className="space-y-1.5">
             <Skeleton width="w-48" height="h-7" rounded="rounded-lg" />
@@ -325,7 +325,7 @@ export const PageSkeleton = () => {
       </div>
 
       {/* Main content skeleton */}
-      <main className="flex-1 flex flex-col min-h-0 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-6 space-y-4">
+      <main className="flex-1 flex flex-col min-h-0 max-w-7xl 2xl:max-w-[1920px] w-full mx-auto px-4 sm:px-6 lg:px-8 py-6 space-y-4">
         <div className="flex justify-between items-center flex-shrink-0">
           <div className="space-y-1.5">
             <Skeleton width="w-48" height="h-7" rounded="rounded-lg" />
