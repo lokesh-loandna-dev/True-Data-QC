@@ -365,6 +365,28 @@ const DashboardPage = () => {
     setPage(1);
   }, []);
 
+  const handleFetchFilterOptions = useCallback(async (column, modalSearch = '', requestOptions = {}) => {
+    const { fromIso, toIso } = getUtcDateBounds(fromDate, toDate);
+    const otherFilters = {};
+    if (columnFilters && typeof columnFilters === 'object') {
+      Object.entries(columnFilters).forEach(([k, v]) => {
+        if (k !== column) otherFilters[k] = v;
+      });
+    }
+    const response = await loanService.getFilterOptions(
+      {
+        column,
+        search: modalSearch ? modalSearch.trim() : undefined,
+        global_search: searchTerm || undefined,
+        from_date: fromIso,
+        to_date: toIso,
+        filters: otherFilters,
+      },
+      requestOptions
+    );
+    return response?.options || [];
+  }, [fromDate, toDate, searchTerm, columnFilters, getUtcDateBounds]);
+
   const handleDeletePackage = useCallback(async (packageId, filename) => {
     if (!window.confirm(`Are you sure you want to delete "${filename}"? This action cannot be undone.`)) {
       return;
@@ -1431,6 +1453,7 @@ const DashboardPage = () => {
             serverSide={true}
             totalCount={totalCount}
             serverFilterOptions={serverFilterOptions}
+            onFetchFilterOptions={handleFetchFilterOptions}
             onPageChange={handlePageChange}
             onItemsPerPageChange={handleItemsPerPageChange}
             onSearchChange={handleSearchChange}

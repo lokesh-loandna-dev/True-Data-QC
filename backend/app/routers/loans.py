@@ -1055,21 +1055,15 @@ def _apply_agg_defaults(pkg: dict, agg: Optional[dict]) -> None:
         pkg.setdefault("yet_to_take_action", 0)
 
 
-def _query_saved_packages(
-    conn,
+def _build_role_and_base_clauses(
     user_id: int,
     role: str,
     has_mode_col: bool,
-    page: Optional[int] = None,
-    limit: Optional[int] = None,
-    search: Optional[str] = None,
     from_date: Optional[str] = None,
     to_date: Optional[str] = None,
-    sort_by: Optional[str] = None,
-    sort_dir: Optional[str] = None,
-    filters: Optional[str] = None,
-):
-    # Base role / date / search WHERE clauses (only touch loan_packages + users)
+    search: Optional[str] = None,
+) -> tuple[List[str], Dict[str, Any]]:
+    """Build role, date-range, and global-search WHERE clauses for loan_packages queries."""
     base_clauses: List[str] = []
     params: Dict[str, Any] = {}
 
@@ -1107,6 +1101,33 @@ def _query_saved_packages(
         if has_mode_col:
             search_fields.append("lp.ingestion_mode LIKE :search")
         base_clauses.append("(" + " OR ".join(search_fields) + ")")
+
+    return base_clauses, params
+
+
+def _query_saved_packages(
+    conn,
+    user_id: int,
+    role: str,
+    has_mode_col: bool,
+    page: Optional[int] = None,
+    limit: Optional[int] = None,
+    search: Optional[str] = None,
+    from_date: Optional[str] = None,
+    to_date: Optional[str] = None,
+    sort_by: Optional[str] = None,
+    sort_dir: Optional[str] = None,
+    filters: Optional[str] = None,
+):
+    # Base role / date / search WHERE clauses (only touch loan_packages + users)
+    base_clauses, params = _build_role_and_base_clauses(
+        user_id=user_id,
+        role=role,
+        has_mode_col=has_mode_col,
+        from_date=from_date,
+        to_date=to_date,
+        search=search,
+    )
 
     parsed_filters: Dict[str, Any] = {}
     if filters:
@@ -1378,13 +1399,157 @@ def get_saved_packages(
                     """),
                     role_params,
                 ).scalars().all()
+                filenames = conn.execute(
+                    text(f"""
+                        SELECT DISTINCT TOP 200 lp.filename
+                        FROM loan_packages lp
+                        LEFT JOIN users u ON lp.user_id = u.id
+                        {role_where}
+                        {"AND" if role_where else "WHERE"} lp.filename IS NOT NULL AND LTRIM(RTRIM(lp.filename)) <> ''
+                        ORDER BY lp.filename
+                    """),
+                    role_params,
+                ).scalars().all()
+                loan_ids = conn.execute(
+                    text(f"""
+                        SELECT DISTINCT TOP 200 lp.loan_id
+                        FROM loan_packages lp
+                        LEFT JOIN users u ON lp.user_id = u.id
+                        {role_where}
+                        {"AND" if role_where else "WHERE"} lp.loan_id IS NOT NULL AND LTRIM(RTRIM(lp.loan_id)) <> ''
+                        ORDER BY lp.loan_id
+                    """),
+                    role_params,
+                ).scalars().all()
                 filter_opts: Dict[str, Any] = {
+                    "filename": list(filenames),
+                    "loan_id": list(loan_ids),
                     "uploaded_by": list(uploaders),
                     "ingestion_mode": list(modes) if modes else ["Junior-UW", "Pre-UW"],
                 }
                 resp["filter_options"] = filter_opts
 
         return resp
+    except HTTPException:
+        raise
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
+
+@router.get("/filter-options")
+def get_package_filter_options(
+    column: str,
+    search: Optional[str] = None,
+    global_search: Optional[str] = None,
+    from_date: Optional[str] = None,
+    to_date: Optional[str] = None,
+    filters: Optional[str] = None,
+    limit: int = 200,
+    user_id: int = Depends(get_current_user_id),
+):
+    """Return distinct filter option values for a dashboard column, optionally filtered by modal search."""
+    if not engine:
+        raise HTTPException(status_code=500, detail="Database connection not initialized")
+
+    safe_limit = min(max(1, limit), 200)
+
+    try:
+        with engine.connect() as conn:
+            user_row = conn.execute(
+                text("SELECT role FROM users WHERE id = :id"), {"id": user_id}
+            ).fetchone()
+            if not user_row:
+                raise HTTPException(status_code=404, detail="User not found")
+            role = user_row[0]
+            has_mode_col = _check_has_ingestion_mode_col(conn)
+
+            pkg_filter_cols = {**_PKG_FILTER_COLS, "ingestion_mode": _mode_expr(has_mode_col)}
+            all_col_map = {**pkg_filter_cols, **_AGG_FILTER_COLS, **_AGG_FINAL_COLS}
+            target_expr = all_col_map.get(column)
+            if not target_expr:
+                return {"status": "success", "column": column, "options": []}
+
+            base_clauses, params = _build_role_and_base_clauses(
+                user_id=user_id,
+                role=role,
+                has_mode_col=has_mode_col,
+                from_date=from_date,
+                to_date=to_date,
+                search=global_search,
+            )
+
+            parsed_filters: Dict[str, Any] = {}
+            if filters:
+                try:
+                    raw_f = json.loads(filters)
+                    if isinstance(raw_f, dict):
+                        parsed_filters = {k: v for k, v in raw_f.items() if k != column}
+                except Exception:
+                    parsed_filters = {}
+
+            needs_agg = (column in _AGG_FILTER_COLS or column in _AGG_FINAL_COLS) or any(
+                k in _AGG_FILTER_COLS for k in parsed_filters.keys()
+            )
+            pkg_only_keys = set(pkg_filter_cols.keys()) - set(_AGG_FINAL_COLS.keys())
+            filter_clauses, pkg_only_filter_clauses = _build_column_filter_clauses(
+                parsed_filters, all_col_map, params, has_mode_col, pkg_only_keys=pkg_only_keys
+            )
+
+            all_clauses = list(base_clauses) + list(filter_clauses)
+            all_clauses.append(
+                f"{target_expr} IS NOT NULL AND LTRIM(RTRIM(CAST({target_expr} AS NVARCHAR(500)))) <> ''"
+            )
+
+            if search and search.strip():
+                params["col_search"] = f"%{search.strip()}%"
+                all_clauses.append(f"CAST({target_expr} AS NVARCHAR(500)) LIKE :col_search")
+
+            where_sql = " WHERE " + " AND ".join(all_clauses)
+
+            if needs_agg:
+                pkg_only_where_sql = (
+                    " WHERE " + " AND ".join(base_clauses + pkg_only_filter_clauses)
+                    if (base_clauses or pkg_only_filter_clauses)
+                    else ""
+                )
+                agg_subquery = f"""
+                    {_AGG_RECORD_SELECT}
+                    WHERE package_id IN (
+                        SELECT lp.id
+                        FROM loan_packages lp
+                        LEFT JOIN users u ON lp.user_id = u.id
+                        {pkg_only_where_sql}
+                    )
+                    GROUP BY package_id
+                """
+                from_sql = f"""
+                    FROM loan_packages lp
+                    LEFT JOIN users u ON lp.user_id = u.id
+                    LEFT JOIN ({agg_subquery}) agg ON lp.id = agg.package_id
+                """
+            else:
+                from_sql = """
+                    FROM loan_packages lp
+                    LEFT JOIN users u ON lp.user_id = u.id
+                """
+
+            order_dir = "DESC" if column == "uploaded_at" else "ASC"
+
+            rows = conn.execute(
+                text(f"""
+                    SELECT DISTINCT TOP {safe_limit} {target_expr} AS opt_val
+                    {from_sql}
+                    {where_sql}
+                    ORDER BY opt_val {order_dir}
+                """),
+                params,
+            ).scalars().all()
+
+            return {
+                "status": "success",
+                "column": column,
+                "options": [str(v) for v in rows if v is not None],
+            }
     except HTTPException:
         raise
     except Exception as e:

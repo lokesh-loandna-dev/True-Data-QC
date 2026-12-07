@@ -55,6 +55,20 @@ export const loanService = {
     return api.get(qs ? `/api/loans/?${qs}` : '/api/loans/', options);
   },
 
+  getFilterOptions: async (params = {}, options = {}) => {
+    const query = new URLSearchParams();
+    if (params.column) query.set('column', params.column);
+    if (params.search) query.set('search', params.search);
+    if (params.global_search) query.set('global_search', params.global_search);
+    if (params.from_date) query.set('from_date', params.from_date);
+    if (params.to_date) query.set('to_date', params.to_date);
+    if (params.filters && Object.keys(params.filters).length > 0) {
+      query.set('filters', JSON.stringify(params.filters));
+    }
+    if (params.limit) query.set('limit', String(params.limit));
+    return api.get(`/api/loans/filter-options?${query.toString()}`, options);
+  },
+
   getAllPackageIds: async () => {
     return api.get('/api/loans/all-ids');
   },

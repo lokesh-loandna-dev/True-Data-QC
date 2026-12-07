@@ -34,6 +34,7 @@ const ColumnFilterModal = ({
   columnKey,
   currentValue,
   options = [],
+  onFetchFilterOptions = null,
   onChange,
   onClear,
   isOpen,
@@ -43,6 +44,8 @@ const ColumnFilterModal = ({
 }) => {
   const [modalSearch, setModalSearch] = useState('');
   const [visibleLimit, setVisibleLimit] = useState(FILTER_OPTIONS_PAGE_SIZE);
+  const [remoteOptions, setRemoteOptions] = useState(null);
+  const [loadingOptions, setLoadingOptions] = useState(false);
   const modalRef = useRef(null);
   const [coords, setCoords] = useState(null);
 
@@ -165,11 +168,59 @@ const ColumnFilterModal = ({
     return () => document.removeEventListener('mousedown', handleClickOutside);
   }, [isOpen, onClose, triggerRef]);
 
+  // Fetch server-side filter options on modal open and when searching inside the modal
+  useEffect(() => {
+    if (!isOpen || !onFetchFilterOptions || col.filterOptions) {
+      setRemoteOptions(null);
+      setLoadingOptions(false);
+      return;
+    }
+
+    const controller = new AbortController();
+    const delayMs = modalSearch.trim() ? 250 : 0;
+    setLoadingOptions(true);
+
+    const timer = setTimeout(() => {
+      Promise.resolve(onFetchFilterOptions(columnKey, modalSearch, { signal: controller.signal }))
+        .then((fetched) => {
+          if (!controller.signal.aborted) {
+            setRemoteOptions(Array.isArray(fetched) ? fetched : []);
+            setLoadingOptions(false);
+          }
+        })
+        .catch((err) => {
+          if (!controller.signal.aborted && err?.name !== 'AbortError') {
+            setLoadingOptions(false);
+          }
+        });
+    }, delayMs);
+
+    return () => {
+      clearTimeout(timer);
+      controller.abort();
+    };
+  }, [isOpen, columnKey, modalSearch, onFetchFilterOptions, col.filterOptions]);
+
+  const effectiveOptions = useMemo(() => {
+    const base = remoteOptions !== null ? remoteOptions : options;
+    if (!selectedValues || selectedValues.length === 0) return base;
+    const seen = new Set(base.map((opt) => String(opt)));
+    const merged = [...base];
+    selectedValues.forEach((val) => {
+      const s = String(val).trim();
+      if (s && !seen.has(s)) {
+        seen.add(s);
+        merged.unshift(s);
+      }
+    });
+    return merged;
+  }, [remoteOptions, options, selectedValues]);
+
   const filteredOptions = useMemo(() => {
-    if (!modalSearch.trim()) return options;
+    if (!modalSearch.trim()) return effectiveOptions;
     const query = modalSearch.toLowerCase().trim();
-    return options.filter(opt => String(opt).toLowerCase().includes(query));
-  }, [options, modalSearch]);
+    return effectiveOptions.filter(opt => String(opt).toLowerCase().includes(query));
+  }, [effectiveOptions, modalSearch]);
 
   useEffect(() => {
     setVisibleLimit(FILTER_OPTIONS_PAGE_SIZE);
@@ -500,7 +551,7 @@ const ColumnFilterModal = ({
 
             {filteredOptions.length === 0 ? (
               <div className="px-3 py-4 text-center text-xs text-slate-400">
-                No matching options
+                {loadingOptions ? 'Loading options...' : 'No matching options'}
               </div>
             ) : (
               <>
@@ -539,10 +590,12 @@ const ColumnFilterModal = ({
           {/* Footer Info */}
           <div className="px-3 py-2 bg-slate-50 dark:bg-[#161b22] border-t border-slate-200 dark:border-[#30363d] flex items-center justify-between text-[11px] text-slate-500 dark:text-[#8b949e]">
             <span>
-              {selectedValues.length > 0 ? (
+              {loadingOptions ? (
+                'Searching...'
+              ) : selectedValues.length > 0 ? (
                 <strong className="text-[#24A1DD] dark:text-[#58a6ff] font-semibold">{selectedValues.length} selected</strong>
               ) : (
-                `${filteredOptions.length} of ${options.length} options`
+                `${filteredOptions.length} of ${effectiveOptions.length} options`
               )}
             </span>
             {(selectedValues.length > 0 || isNumericActive) && (
@@ -593,6 +646,7 @@ export const DataTable = ({
   onSortChange,
   onFilterChange,
   serverFilterOptions = {},
+  onFetchFilterOptions = null,
   onClearFilters = null,
   // Expandable row props
   renderExpandedRow = null,
@@ -1593,6 +1647,7 @@ export const DataTable = ({
                                 columnKey={key}
                                 currentValue={currentValue}
                                 options={options}
+                                onFetchFilterOptions={serverSide ? onFetchFilterOptions : null}
                                 onChange={(val) => handleColumnFilterChange(key, val)}
                                 onClear={() => handleClearColumnFilter(key)}
                                 isOpen={true}
