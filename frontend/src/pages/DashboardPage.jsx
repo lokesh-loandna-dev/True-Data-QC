@@ -985,13 +985,12 @@ const DashboardPage = () => {
         render: (pkg) => {
           const mode = (pkg.ingestion_mode || '').toLowerCase();
           const isJunior = mode.includes('junior') || (pkg.uploader_role || '').toLowerCase().includes('junior');
-          return isJunior ? (
-            <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-semibold whitespace-nowrap bg-blue-50 text-blue-700 border border-blue-200/60 dark:bg-[rgba(56,189,248,0.15)] dark:text-[#7DD3FC] dark:border-[rgba(56,189,248,0.3)]">
-              Junior-UW
-            </span>
-          ) : (
-            <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-semibold whitespace-nowrap bg-teal-50 text-teal-700 border border-teal-200/60 dark:bg-[rgba(45,212,191,0.15)] dark:text-[#5EEAD4] dark:border-[rgba(45,212,191,0.3)]">
-              Pre-UW
+          const chipStyle = isJunior
+            ? 'bg-blue-50 text-blue-700 border-blue-200/60 dark:bg-[rgba(56,189,248,0.15)] dark:text-[#7DD3FC] dark:border-[rgba(56,189,248,0.3)]'
+            : 'bg-teal-50 text-teal-700 border-teal-200/60 dark:bg-[rgba(45,212,191,0.15)] dark:text-[#5EEAD4] dark:border-[rgba(45,212,191,0.3)]';
+          return (
+            <span className={`inline-flex items-center justify-center w-[84px] py-0.5 rounded-full text-[11px] font-semibold whitespace-nowrap border ${chipStyle}`}>
+              {isJunior ? 'Junior-UW' : 'Pre-UW'}
             </span>
           );
         },
