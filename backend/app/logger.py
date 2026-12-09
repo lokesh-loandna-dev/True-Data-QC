@@ -9,10 +9,16 @@ BASE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 LOG_DIR = os.path.join(BASE_DIR, "logs")
 os.makedirs(LOG_DIR, exist_ok=True)
 LOG_FILE = os.path.join(LOG_DIR, "backend.log")
+API_INGESTION_LOG_FILE = os.path.join(LOG_DIR, "api_ingestion.log")
 
 # Create dedicated backend logger
 logger = logging.getLogger("ops_qc_backend")
 logger.setLevel(logging.INFO)
+
+# Create dedicated API ingestion logger (isolated from backend.log)
+api_ingestion_logger = logging.getLogger("ops_qc_api_ingestion")
+api_ingestion_logger.setLevel(logging.INFO)
+api_ingestion_logger.propagate = False
 
 # Formatter displaying timestamp, log level, action, username, email, and clear issue statement with fixed column alignment
 class StructuredLogFormatter(logging.Formatter):
@@ -74,45 +80,64 @@ _sa_pool_logger.setLevel(logging.WARNING)
 if not any(isinstance(h, logging.FileHandler) for h in _sa_pool_logger.handlers):
     _sa_pool_logger.addHandler(file_handler)
 
+# Dedicated daily rotating file handler for API ingestion logs
+if not any(isinstance(h, logging.FileHandler) for h in api_ingestion_logger.handlers):
+    api_ingestion_file_handler = TimedRotatingFileHandler(
+        API_INGESTION_LOG_FILE,
+        when='D',
+        interval=1,
+        backupCount=3,
+        encoding='utf-8'
+    )
+    api_ingestion_file_handler.setFormatter(formatter)
+    api_ingestion_logger.addHandler(api_ingestion_file_handler)
+
+
+def _purge_old_lines(log_file_path: str, cutoff: datetime):
+    """Remove log lines older than cutoff from an active log file."""
+    if not os.path.exists(log_file_path):
+        return
+    try:
+        with open(log_file_path, "r", encoding="utf-8") as f:
+            lines = f.readlines()
+
+        retained_lines = []
+        for line in lines:
+            match = re.match(r"^\[(\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}) UTC\]", line)
+            if match:
+                try:
+                    log_dt = datetime.strptime(match.group(1), "%Y-%m-%d %H:%M:%S").replace(tzinfo=timezone.utc)
+                    if log_dt >= cutoff:
+                        retained_lines.append(line)
+                except ValueError:
+                    retained_lines.append(line)
+            else:
+                retained_lines.append(line)
+
+        with open(log_file_path, "w", encoding="utf-8") as f:
+            f.writelines(retained_lines)
+    except Exception:
+        pass
+
 
 def cleanup_old_logs(retention_days: int = 3):
     """
-    Purges log lines in backend.log and backup log files in the logs directory
+    Purges log lines in backend.log, api_ingestion.log, and backup log files in the logs directory
     that are older than retention_days (default 3 days).
     """
     now = datetime.now(timezone.utc)
     cutoff = now - timedelta(days=retention_days)
 
-    # 1. Clean up old lines inside the active backend.log file
-    if os.path.exists(LOG_FILE):
-        try:
-            with open(LOG_FILE, "r", encoding="utf-8") as f:
-                lines = f.readlines()
-            
-            retained_lines = []
-            for line in lines:
-                match = re.match(r"^\[(\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}) UTC\]", line)
-                if match:
-                    try:
-                        log_dt = datetime.strptime(match.group(1), "%Y-%m-%d %H:%M:%S").replace(tzinfo=timezone.utc)
-                        if log_dt >= cutoff:
-                            retained_lines.append(line)
-                    except ValueError:
-                        retained_lines.append(line)
-                else:
-                    retained_lines.append(line)
-            
-            with open(LOG_FILE, "w", encoding="utf-8") as f:
-                f.writelines(retained_lines)
-        except Exception:
-            pass
+    # 1. Clean up old lines inside active log files
+    _purge_old_lines(LOG_FILE, cutoff)
+    _purge_old_lines(API_INGESTION_LOG_FILE, cutoff)
 
     # 2. Remove rotated backup log files older than retention_days
     try:
         cutoff_ts = cutoff.timestamp()
         for fname in os.listdir(LOG_DIR):
             fpath = os.path.join(LOG_DIR, fname)
-            if os.path.isfile(fpath) and fname != "backend.log":
+            if os.path.isfile(fpath) and fname not in ("backend.log", "api_ingestion.log"):
                 if os.path.getmtime(fpath) < cutoff_ts:
                     try:
                         os.remove(fpath)
@@ -122,15 +147,11 @@ def cleanup_old_logs(retention_days: int = 3):
         pass
 
 
-def log_event(level: str, action: str, issue: str, username: str = "N/A", email: str = "N/A"):
-    """
-    Logs backend events with timestamp, username, email, action, and explicit issue description.
-    Persists to log file, outputs to console, and attempts database audit log recording.
-    """
+def _emit_log(target_logger: logging.Logger, level: str, action: str, issue: str, username: str = "N/A", email: str = "N/A", audit_db: bool = True):
+    """Shared helper to sanitize, format, emit to a logger, and optionally record DB audit log."""
     username_clean = username if username else "N/A"
     email_clean = email if email else "N/A"
-    
-    # Sanitize issue parameter
+
     issue_str = str(issue) if issue else ""
     lines = [line.strip() for line in issue_str.replace("\r\n", "\n").replace("\r", "\n").split("\n") if line.strip()]
     clean_issue = " | ".join(lines) if lines else ""
@@ -141,29 +162,45 @@ def log_event(level: str, action: str, issue: str, username: str = "N/A", email:
         'action': action,
         'issue': clean_issue
     }
-    
+
     lvl = level.upper()
     if lvl in ("ERROR", "CRITICAL"):
-        logger.error(clean_issue, extra=extra)
+        target_logger.error(clean_issue, extra=extra)
     elif lvl in ("WARNING", "WARN"):
-        logger.warning(clean_issue, extra=extra)
+        target_logger.warning(clean_issue, extra=extra)
     elif lvl == "DEBUG":
-        logger.debug(clean_issue, extra=extra)
+        target_logger.debug(clean_issue, extra=extra)
     else:
-        logger.info(clean_issue, extra=extra)
-        
-    # Non-blocking DB audit log save if DB is active
-    try:
-        from app.database.operations import create_audit_log
-        create_audit_log(
-            log_level=lvl,
-            action=action,
-            username=username_clean,
-            email=email_clean,
-            issue=clean_issue
-        )
-    except Exception:
-        # DB log failure should never disrupt request flow
-        pass
+        target_logger.info(clean_issue, extra=extra)
+
+    if audit_db:
+        try:
+            from app.database.operations import create_audit_log
+            create_audit_log(
+                log_level=lvl,
+                action=action,
+                username=username_clean,
+                email=email_clean,
+                issue=clean_issue
+            )
+        except Exception:
+            # DB log failure should never disrupt request flow
+            pass
+
+
+def log_event(level: str, action: str, issue: str, username: str = "N/A", email: str = "N/A"):
+    """
+    Logs backend events with timestamp, username, email, action, and explicit issue description.
+    Persists to backend.log, outputs to console, and attempts database audit log recording.
+    """
+    _emit_log(logger, level, action, issue, username=username, email=email, audit_db=True)
+
+
+def log_api_ingestion(level: str, action: str, issue: str, username: str = "N/A", email: str = "N/A", audit_db: bool = False):
+    """
+    Logs API ingestion events exclusively to backend/logs/api_ingestion.log,
+    keeping API ingestion diagnostics separated from backend.log.
+    """
+    _emit_log(api_ingestion_logger, level, action, issue, username=username, email=email, audit_db=audit_db)
 
 

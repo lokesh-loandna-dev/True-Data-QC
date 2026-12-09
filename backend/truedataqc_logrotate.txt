@@ -1,4 +1,5 @@
 /home/truedatauser/truedataqc/backend/logs/backend.log
+/home/truedatauser/truedataqc/backend/logs/api_ingestion.log
 
 {
     su truedatauser truedatauser
