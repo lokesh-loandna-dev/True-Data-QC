@@ -35,8 +35,8 @@ from app.routers.loans import (
 )
 
 # Default configuration
-DEFAULT_SAMPLES_DIR = r"C:\Users\lsaravanan\Lokesh_ws\truedata_Samples"
-DEFAULT_USER_EMAIL = "nvasu@loandna.com"
+DEFAULT_SAMPLES_DIR = r"C:\Users\LSaravanan\Downloads\App Documents\truedata_Samples\truedata_Samples"
+DEFAULT_USER_EMAIL = "admin@loandna.com"
 
 
 def natural_sort_key(s):
@@ -119,7 +119,7 @@ def prompt_for_repeat_count(cli_count: int = None, sample_count: int = 10) -> in
         ).strip()
         if entered == "":
             return 1
-        if entered.isdigit() and int(entered) >= 1:
+        if entered.isdigit() and int(entered) >= 1: 
             return int(entered)
         print("[x] Invalid input. Please enter a positive integer (e.g., 1, 2, 3).")
 
