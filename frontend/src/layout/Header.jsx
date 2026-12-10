@@ -112,6 +112,15 @@ const Header = () => {
           </svg>
         ),
       },
+      {
+        name: 'Activity Log',
+        path: '/activity-log',
+        icon: (
+          <svg className="w-5 h-5 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.8} d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2m-3 7h3m-3 4h3m-6-4h.01M9 16h.01" />
+          </svg>
+        ),
+      },
     ];
 
     if (isAnyAdmin(user?.role)) {
@@ -331,26 +340,21 @@ const Header = () => {
             )}
           </button>
 
-          {/* Desktop User Profile Dropdown */}
-          <div className="relative hidden sm:block" ref={dropdownRef}>
+          {/* User Profile Accordion */}
+          <div className="relative" ref={dropdownRef}>
             <button
-              onClick={() => setIsDropdownOpen(!isDropdownOpen)}
-              className="flex items-center space-x-2 sm:space-x-3 p-1.5 rounded-lg hover:bg-[var(--bg-elevated)] transition-colors focus:outline-none cursor-pointer"
-              aria-label="User account menu"
+              type="button"
+              onClick={() => setIsDropdownOpen((prev) => !prev)}
+              aria-expanded={isDropdownOpen}
+              aria-haspopup="true"
+              aria-label="User account accordion"
+              className="flex items-center gap-1.5 p-1 pr-2 rounded-lg border border-[var(--border)] hover:bg-[var(--bg-elevated)] transition-colors focus:outline-none focus:ring-2 focus:ring-[var(--focus-ring)]/25 cursor-pointer"
             >
-              <div className="w-8 h-8 rounded-full bg-[var(--primary)] dark:bg-[#0284C7] text-white flex items-center justify-center font-bold text-sm shadow-sm font-creato">
+              <div className="w-7 h-7 rounded-full bg-[var(--primary)] dark:bg-[#0284C7] text-white flex items-center justify-center font-bold text-xs shadow-sm font-creato">
                 {(user?.username || 'U').charAt(0).toUpperCase()}
               </div>
-              <div className="hidden md:flex flex-col text-left">
-                <span className="text-[14px] lg:text-[15px] font-semibold text-[var(--text-primary)] leading-tight font-creato">
-                  {user?.username || 'User'}
-                </span>
-                <span className="text-[12px] lg:text-[13px] text-[var(--text-secondary)] capitalize font-creato">
-                  {formatRole(user?.role)}
-                </span>
-              </div>
               <svg
-                className={`w-4 h-4 text-[var(--text-secondary)] transition-transform ${
+                className={`w-4 h-4 text-[var(--text-secondary)] transition-transform duration-200 ${
                   isDropdownOpen ? 'rotate-180' : ''
                 }`}
                 fill="none"
@@ -361,17 +365,33 @@ const Header = () => {
               </svg>
             </button>
 
-            {/* Desktop User Dropdown Menu */}
+            {/* User Accordion Content */}
             {isDropdownOpen && (
-              <div className="absolute right-0 mt-2 w-60 bg-[var(--bg-surface)] border border-[var(--border)] rounded-xl shadow-xl py-2 z-50 animate-fadeIn font-creato">
-                <div className="px-4 py-2 border-b border-[var(--border)]">
-                  <p className="text-xs text-[var(--text-disabled)]">Signed in as</p>
-                  <p className="text-sm font-bold text-[var(--text-primary)] truncate">{user?.username || 'User'}</p>
-                  <p className="text-xs text-[var(--text-secondary)] truncate">{user?.email || ''}</p>
+              <div className="absolute right-0 mt-2 w-72 sm:w-80 bg-[var(--bg-surface)] border border-[var(--border)] rounded-xl shadow-xl overflow-hidden z-50 animate-fadeIn font-creato">
+                <div className="px-4 py-3 border-b border-[var(--border)] bg-[var(--bg-elevated)]/40">
+                  <div className="flex items-start gap-3">
+                    <div className="w-9 h-9 rounded-full bg-[var(--primary)] dark:bg-[#0284C7] text-white flex items-center justify-center font-bold text-sm shadow-sm shrink-0">
+                      {(user?.username || 'U').charAt(0).toUpperCase()}
+                    </div>
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-start justify-between gap-2">
+                        <p className="text-sm font-bold text-[var(--text-primary)] truncate" title={user?.username || 'User'}>
+                          {user?.username || 'User'}
+                        </p>
+                        <span className="inline-flex items-center px-2 py-0.5 rounded-md text-[11px] font-semibold bg-[var(--primary-soft)] text-[var(--primary)] border border-[var(--primary)]/20 shrink-0 whitespace-nowrap">
+                          {formatRole(user?.role)}
+                        </span>
+                      </div>
+                      <p className="text-xs text-[var(--text-secondary)] truncate mt-0.5" title={user?.email || ''}>
+                        {user?.email || '—'}
+                      </p>
+                    </div>
+                  </div>
                 </div>
 
-                <div className="pt-2 px-2">
+                <div className="p-2">
                   <button
+                    type="button"
                     onClick={() => {
                       setIsDropdownOpen(false);
                       logout();

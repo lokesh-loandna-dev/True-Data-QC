@@ -11,6 +11,7 @@ import { routeLoaders } from './routes/routeLoaders';
 import DashboardPage from './pages/DashboardPage';
 import UserManagementPage from './pages/UserManagementPage';
 import DataDictionaryPage from './pages/DataDictionaryPage';
+import ActivityLogPage from './pages/ActivityLogPage';
 import UploadPage from './pages/UploadPage';
 import ProhancePage from './pages/ProhancePage';
 
@@ -70,6 +71,7 @@ const AppRoutes = () => {
               <Route path="/dashboard/package/:encryptedId" element={<PackageAuditPage />} />
               <Route path="/users" element={<UserManagementPage />} />
               <Route path="/data-dictionary" element={<DataDictionaryPage />} />
+              <Route path="/activity-log" element={<ActivityLogPage />} />
               <Route path="/upload" element={<UploadPage />} />
               <Route path="/prohance" element={<ProhancePage />} />
             </Route>

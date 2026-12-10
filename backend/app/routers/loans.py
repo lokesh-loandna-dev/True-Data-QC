@@ -19,7 +19,11 @@ import openpyxl
 
 from app.auth import get_current_user_id
 from app.database.connection import engine
-from app.database.operations import get_user_by_id
+from app.database.operations import (
+    get_user_by_id,
+    create_activity_log,
+    create_activity_logs_batch,
+)
 from app.security import (
     is_super_admin,
     is_admin_pre_underwriter,
@@ -822,6 +826,17 @@ def save_loan_package(body: LoanSaveRequest, user_id: int = Depends(get_current_
                 return pkg_id
 
         package_id = _retry_on_deadlock(_do_save)
+
+        create_activity_log(
+            action_type="INGESTED",
+            module="Loan Package",
+            user_id=user_id,
+            entity_id=package_id,
+            loan_id=loan_id_val,
+            filename=body.filename,
+            ingestion_mode=stored_mode,
+            record_count=len(body.records),
+        )
 
         # Build response from request body — avoids a full re-SELECT of all inserted rows
         saved_records = []
@@ -2212,9 +2227,19 @@ def delete_all_packages(user_id: int = Depends(get_current_user_id)):
             if is_super_admin(role):
                 # Acquire table-level exclusive lock on parent first — same order as INSERT
                 conn.execute(text("SELECT TOP 0 id FROM loan_packages WITH (TABLOCKX, HOLDLOCK)"))
+                deleted_count = conn.execute(text("SELECT COUNT(*) FROM loan_packages")).scalar() or 0
                 conn.execute(text("DELETE FROM loan_package_records"))
                 conn.execute(text("DELETE FROM loan_packages"))
+                return deleted_count
             elif is_admin_pre_underwriter(role):
+                deleted_count = conn.execute(
+                    text("""
+                        SELECT COUNT(*) FROM loan_packages lp
+                        LEFT JOIN users u ON lp.user_id = u.id
+                        WHERE lp.user_id = :user_id OR LOWER(LTRIM(RTRIM(u.role))) IN ('pre underwriter', 'pre underwrite')
+                    """),
+                    {"user_id": user_id}
+                ).scalar() or 0
                 conn.execute(
                     text("""
                         DELETE FROM loan_package_records WHERE package_id IN (
@@ -2235,7 +2260,16 @@ def delete_all_packages(user_id: int = Depends(get_current_user_id)):
                     """),
                     {"user_id": user_id}
                 )
+                return deleted_count
             elif is_admin_junior_underwriter(role):
+                deleted_count = conn.execute(
+                    text("""
+                        SELECT COUNT(*) FROM loan_packages lp
+                        LEFT JOIN users u ON lp.user_id = u.id
+                        WHERE lp.user_id = :user_id OR LOWER(LTRIM(RTRIM(u.role))) IN ('junior underwriter', 'junior underwrite')
+                    """),
+                    {"user_id": user_id}
+                ).scalar() or 0
                 conn.execute(
                     text("""
                         DELETE FROM loan_package_records WHERE package_id IN (
@@ -2256,7 +2290,12 @@ def delete_all_packages(user_id: int = Depends(get_current_user_id)):
                     """),
                     {"user_id": user_id}
                 )
+                return deleted_count
             else:
+                deleted_count = conn.execute(
+                    text("SELECT COUNT(*) FROM loan_packages WHERE user_id = :user_id"),
+                    {"user_id": user_id}
+                ).scalar() or 0
                 conn.execute(
                     text("DELETE FROM loan_package_records WHERE package_id IN (SELECT id FROM loan_packages WHERE user_id = :user_id)"),
                     {"user_id": user_id}
@@ -2265,11 +2304,20 @@ def delete_all_packages(user_id: int = Depends(get_current_user_id)):
                     text("DELETE FROM loan_packages WHERE user_id = :user_id"),
                     {"user_id": user_id}
                 )
+                return deleted_count
 
     try:
-        _retry_on_deadlock(_do_delete_all)
+        deleted_count = _retry_on_deadlock(_do_delete_all)
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
+
+    if deleted_count > 0:
+        create_activity_log(
+            action_type="DELETED",
+            module="Loan Package",
+            user_id=user_id,
+            record_count=deleted_count,
+        )
 
     return {"status": "success", "message": "All packages deleted successfully"}
 
@@ -2289,10 +2337,13 @@ def delete_package(package_id: int, user_id: int = Depends(get_current_user_id))
 
     def _do_delete():
         with engine.begin() as conn:
+            has_mode_col = _check_has_ingestion_mode_col(conn)
+            mode_select = "lp.ingestion_mode" if has_mode_col else "NULL AS ingestion_mode"
             # UPDLOCK: auth check and delete are atomic — eliminates the TOCTOU gap
             lp = conn.execute(
-                text("""
-                    SELECT lp.user_id, u.role as uploader_role
+                text(f"""
+                    SELECT lp.user_id, lp.filename, lp.loan_id, lp.total_fields,
+                           {mode_select}, u.role as uploader_role
                     FROM loan_packages lp WITH (UPDLOCK)
                     LEFT JOIN users u ON lp.user_id = u.id
                     WHERE lp.id = :id
@@ -2303,6 +2354,7 @@ def delete_package(package_id: int, user_id: int = Depends(get_current_user_id))
                 raise HTTPException(status_code=404, detail="Package not found")
             if not is_super_admin(role) and not check_package_access(role, user_id, lp["user_id"], lp.get("uploader_role")):
                 raise HTTPException(status_code=403, detail="Not authorized to delete this package")
+            pkg_meta = dict(lp)
             conn.execute(
                 text("DELETE FROM loan_package_records WHERE package_id = :package_id"),
                 {"package_id": package_id}
@@ -2311,13 +2363,25 @@ def delete_package(package_id: int, user_id: int = Depends(get_current_user_id))
                 text("DELETE FROM loan_packages WHERE id = :id"),
                 {"id": package_id}
             )
+            return pkg_meta
 
     try:
-        _retry_on_deadlock(_do_delete)
+        deleted_meta = _retry_on_deadlock(_do_delete)
     except HTTPException:
         raise
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
+
+    create_activity_log(
+        action_type="DELETED",
+        module="Loan Package",
+        user_id=user_id,
+        entity_id=package_id,
+        loan_id=deleted_meta.get("loan_id"),
+        filename=deleted_meta.get("filename"),
+        ingestion_mode=deleted_meta.get("ingestion_mode"),
+        record_count=deleted_meta.get("total_fields"),
+    )
 
     return {"status": "success", "message": "Package deleted successfully"}
 
@@ -2343,10 +2407,14 @@ def bulk_delete_packages(req: BulkDeletePackagesRequest, user_id: int = Depends(
 
     def _do_bulk_delete():
         with engine.begin() as conn:
+            has_mode_col = _check_has_ingestion_mode_col(conn)
+            mode_select = "lp.ingestion_mode" if has_mode_col else "NULL AS ingestion_mode"
+            deleted_pkgs = []
             for pkg_id in req.package_ids:
                 lp = conn.execute(
-                    text("""
-                        SELECT lp.user_id, u.role as uploader_role
+                    text(f"""
+                        SELECT lp.id, lp.user_id, lp.filename, lp.loan_id, lp.total_fields,
+                               {mode_select}, u.role as uploader_role
                         FROM loan_packages lp WITH (UPDLOCK)
                         LEFT JOIN users u ON lp.user_id = u.id
                         WHERE lp.id = :id
@@ -2357,17 +2425,34 @@ def bulk_delete_packages(req: BulkDeletePackagesRequest, user_id: int = Depends(
                     continue
                 if not is_super_admin(role) and not check_package_access(role, user_id, lp["user_id"], lp.get("uploader_role")):
                     raise HTTPException(status_code=403, detail=f"Not authorized to delete package ID {pkg_id}")
+                deleted_pkgs.append(dict(lp))
 
             id_list = ", ".join(str(int(pid)) for pid in req.package_ids)
             conn.execute(text(f"DELETE FROM loan_package_records WHERE package_id IN ({id_list})"))
             conn.execute(text(f"DELETE FROM loan_packages WHERE id IN ({id_list})"))
+            return deleted_pkgs
 
     try:
-        _retry_on_deadlock(_do_bulk_delete)
+        deleted_pkgs = _retry_on_deadlock(_do_bulk_delete)
     except HTTPException:
         raise
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
+
+    if deleted_pkgs:
+        create_activity_logs_batch([
+            {
+                "action_type": "DELETED",
+                "module": "Loan Package",
+                "user_id": user_id,
+                "entity_id": pkg.get("id"),
+                "loan_id": pkg.get("loan_id"),
+                "filename": pkg.get("filename"),
+                "ingestion_mode": pkg.get("ingestion_mode"),
+                "record_count": pkg.get("total_fields"),
+            }
+            for pkg in deleted_pkgs
+        ])
 
     return {"status": "success", "message": f"{len(req.package_ids)} package(s) deleted successfully"}
 
@@ -2383,9 +2468,11 @@ def update_package_records(
     records = payload.get("records", [])
 
     with engine.connect() as conn:
+        has_mode_col = _check_has_ingestion_mode_col(conn)
+        mode_select = "lp.ingestion_mode" if has_mode_col else "NULL AS ingestion_mode"
         lp = conn.execute(
-            text("""
-                SELECT lp.user_id, u.role as uploader_role
+            text(f"""
+                SELECT lp.user_id, lp.filename, lp.loan_id, {mode_select}, u.role as uploader_role
                 FROM loan_packages lp
                 LEFT JOIN users u ON lp.user_id = u.id
                 WHERE lp.id = :id
@@ -2395,11 +2482,11 @@ def update_package_records(
         if not lp:
             raise HTTPException(status_code=404, detail="Package not found")
         user_row = conn.execute(
-            text("SELECT role FROM users WHERE id = :id"), {"id": user_id}
-        ).fetchone()
+            text("SELECT username, email, role FROM users WHERE id = :id"), {"id": user_id}
+        ).mappings().first()
         if not user_row:
             raise HTTPException(status_code=404, detail="User not found")
-        role = user_row[0]
+        role = user_row["role"]
 
     if not is_super_admin(role) and not check_package_access(role, user_id, lp["user_id"], lp.get("uploader_role")):
         raise HTTPException(status_code=403, detail="Not authorized to update this package")
@@ -2412,7 +2499,7 @@ def update_package_records(
                 {"id": package_id}
             ).mappings().first()
             if not lp_check:
-                return
+                return False
 
             # Split OR predicate into 3 targeted index seeks — avoids full-table scan locking
             by_id: list = []
@@ -2447,11 +2534,27 @@ def update_package_records(
                     text("UPDATE loan_package_records SET action=:action, remark=:remark WHERE package_id=:package_id AND data_field=:data_field AND loan_id IS NULL"),
                     by_field_null_loan
                 )
+            return True
             # engine.begin() auto-commits here — UPDLOCK released
 
     try:
-        _retry_on_deadlock(_do_update)
+        updated = _retry_on_deadlock(_do_update)
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
+
+    if updated and records:
+        create_activity_log(
+            action_type="UPDATED",
+            module="Package Record",
+            user_id=user_id,
+            username=user_row.get("username"),
+            email=user_row.get("email"),
+            user_role=role,
+            entity_id=package_id,
+            loan_id=lp.get("loan_id"),
+            filename=lp.get("filename"),
+            ingestion_mode=lp.get("ingestion_mode"),
+            record_count=len(records),
+        )
 
     return {"status": "success", "message": "Package records updated successfully"}

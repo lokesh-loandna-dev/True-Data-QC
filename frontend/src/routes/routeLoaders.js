@@ -10,6 +10,7 @@ export const routeLoaders = {
   '/dashboard/package': () => import('../pages/PackageAuditPage'),
   '/users': () => import('../pages/UserManagementPage'),
   '/data-dictionary': () => import('../pages/DataDictionaryPage'),
+  '/activity-log': () => import('../pages/ActivityLogPage'),
   '/upload': () => import('../pages/UploadPage'),
   '/prohance': () => import('../pages/ProhancePage'),
 };

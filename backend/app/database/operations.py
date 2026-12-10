@@ -347,3 +347,109 @@ def consume_password_reset_otp(email: str) -> bool:
         )
         return True
 
+
+# ============================================================================
+# ACTIVITY LOGS (INGESTED / UPDATED / DELETED AUDIT TRAIL)
+# ============================================================================
+
+def _resolve_activity_actor(
+    user_id: int | None,
+    username: str | None,
+    email: str | None,
+    user_role: str | None,
+) -> tuple[str | None, str | None, str | None]:
+    """Fill missing actor metadata from users table when user_id is provided."""
+    if user_id and (username is None or email is None or user_role is None):
+        user_row = get_user_by_id(user_id)
+        if user_row:
+            username = username if username is not None else user_row.get("username")
+            email = email if email is not None else user_row.get("email")
+            user_role = user_role if user_role is not None else user_row.get("role")
+    return username, email, user_role
+
+
+def create_activity_logs_batch(entries: list[dict]) -> bool:
+    """
+    Persist one or more business activity log entries into dbo.activity_logs.
+    Non-blocking: errors are logged to stderr so primary mutations never fail.
+    """
+    if not engine or not entries:
+        return False
+    try:
+        actor_cache: dict[int, tuple[str | None, str | None, str | None]] = {}
+        rows_to_insert = []
+        for entry in entries:
+            uid = entry.get("user_id")
+            uname = entry.get("username")
+            uemail = entry.get("email")
+            urole = entry.get("user_role")
+            if uid and (uname is None or uemail is None or urole is None):
+                if uid not in actor_cache:
+                    actor_cache[uid] = _resolve_activity_actor(uid, None, None, None)
+                c_name, c_email, c_role = actor_cache[uid]
+                uname = uname if uname is not None else c_name
+                uemail = uemail if uemail is not None else c_email
+                urole = urole if urole is not None else c_role
+
+            rows_to_insert.append({
+                "action_type": str(entry.get("action_type") or "").strip().upper(),
+                "module": str(entry.get("module") or "").strip(),
+                "entity_id": entry.get("entity_id"),
+                "loan_id": str(entry["loan_id"]) if entry.get("loan_id") is not None else None,
+                "filename": str(entry["filename"]) if entry.get("filename") is not None else None,
+                "ingestion_mode": str(entry["ingestion_mode"]) if entry.get("ingestion_mode") is not None else None,
+                "record_count": entry.get("record_count"),
+                "user_id": uid,
+                "username": uname or "System",
+                "email": uemail or None,
+                "user_role": urole or None,
+            })
+
+        insert_sql = text("""
+            INSERT INTO dbo.activity_logs (
+                created_at, action_type, module, entity_id, loan_id, filename,
+                ingestion_mode, record_count, user_id, username, email, user_role
+            )
+            VALUES (
+                SYSUTCDATETIME(), :action_type, :module, :entity_id, :loan_id, :filename,
+                :ingestion_mode, :record_count, :user_id, :username, :email, :user_role
+            )
+        """)
+        with engine.begin() as conn:
+            conn.execute(insert_sql, rows_to_insert)
+        return True
+    except Exception as e:
+        import sys
+        print(f"[ACTIVITY-LOG-FAIL] count={len(entries)} error={e}", file=sys.stderr, flush=True)
+        return False
+
+
+def create_activity_log(
+    action_type: str,
+    module: str,
+    user_id: int | None = None,
+    username: str | None = None,
+    email: str | None = None,
+    user_role: str | None = None,
+    entity_id: int | None = None,
+    loan_id: str | None = None,
+    filename: str | None = None,
+    ingestion_mode: str | None = None,
+    record_count: int | None = None,
+) -> bool:
+    """Persist a single INGESTED / UPDATED / DELETED entry into dbo.activity_logs."""
+    return create_activity_logs_batch([{
+        "action_type": action_type,
+        "module": module,
+        "user_id": user_id,
+        "username": username,
+        "email": email,
+        "user_role": user_role,
+        "entity_id": entity_id,
+        "loan_id": loan_id,
+        "filename": filename,
+        "ingestion_mode": ingestion_mode,
+        "record_count": record_count,
+    }])
+
+

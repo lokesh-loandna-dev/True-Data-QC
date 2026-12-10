@@ -12,7 +12,8 @@ from app.database.operations import (
     get_data_dict_version,
     bump_data_dict_version,
     get_user_column_preferences,
-    save_user_column_preferences
+    save_user_column_preferences,
+    create_activity_log,
 )
 import pandas as pd
 
@@ -191,6 +192,14 @@ async def upload_data_dictionary(
 
         active_display_cols = ["id"] + db_cols
         save_user_column_preferences(user_id, "data_dictionary", active_display_cols)
+
+        create_activity_log(
+            action_type="INGESTED",
+            module="Data Dictionary",
+            user_id=user_id,
+            filename=file.filename,
+            record_count=len(params),
+        )
 
         return {
             "status": "success",
@@ -463,17 +472,27 @@ def delete_all_data_dictionary(user_id: int = Depends(get_current_user_id)):
             raise HTTPException(status_code=403, detail="Only admins and super admins can delete all data dictionary records")
 
     try:
+        deleted_count = 0
         with engine.begin() as conn:
             table_exists = conn.execute(text(
                 "SELECT COUNT(*) FROM INFORMATION_SCHEMA.TABLES WHERE TABLE_NAME = 'data_dictionary'"
             )).scalar()
             if table_exists:
+                deleted_count = conn.execute(text("SELECT COUNT(*) FROM dbo.data_dictionary")).scalar() or 0
                 conn.execute(text("DELETE FROM dbo.data_dictionary"))
 
         new_version = bump_data_dict_version()
         _reload_dict_meta_cache(new_version)
         from app.routers.loans import reload_dict_cache
         reload_dict_cache(new_version)
+
+        if deleted_count > 0:
+            create_activity_log(
+                action_type="DELETED",
+                module="Data Dictionary",
+                user_id=user_id,
+                record_count=deleted_count,
+            )
 
         return {"status": "success", "message": "All data dictionary records deleted successfully"}
     except Exception as e:
