@@ -6,6 +6,7 @@ import re
 import sys
 import tempfile
 import time
+import uuid
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import List, Dict, Any, Optional
@@ -31,7 +32,7 @@ from app.security import (
     is_any_admin,
     check_package_access,
 )
-from app.logger import log_event
+from app.logger import log_event, log_api_ingestion
 from app.services.lauramac_service import (
     lauramac_client,
     LauramacAuthError,
@@ -510,31 +511,79 @@ def fetch_and_validate_loan_api(
     now_str = datetime.now().strftime("%Y-%m-%d_%H-%M-%S")
     filename = f"Loan_{clean_loan_id}_{clean_seller}_{now_str}.json"
 
-    ingestion_msg = f"[API INGESTION] Active Spec: {active_spec.name} | Mode: {role_label} | LoanId: {clean_loan_id} | Seller: {clean_seller} | User: {username} (Role: {raw_role})"
+    request_id = uuid.uuid4().hex[:8]
+    req_t0 = time.monotonic()
+
+    ingestion_msg = (
+        f"[ReqID: {request_id}] [API INGESTION] Active Spec: {active_spec.name} | "
+        f"Mode: {role_label} ({ingestion_mode}) | LoanId: {clean_loan_id} | "
+        f"Seller: {clean_seller} | User: {username} (Role: {raw_role})"
+    )
     print(ingestion_msg)
-    log_event("INFO", "API_INGESTION_START", ingestion_msg, username=username, email=email)
+    log_api_ingestion("INFO", "API_INGESTION_START", ingestion_msg, username=username, email=email, audit_db=True)
 
     ensure_dict_cache()
     dictionary = DATA_DICT
     if dictionary is None or len(dictionary) == 0:
+        err_detail = "Data dictionary is empty in the database. Please upload a valid Data Dictionary Excel file in the Data Dictionary tab first."
+        log_api_ingestion(
+            "ERROR",
+            "API_INGESTION_ERROR",
+            f"[ReqID: {request_id}] {err_detail} | LoanId: {clean_loan_id} | Seller: {clean_seller}",
+            username=username,
+            email=email,
+            audit_db=True,
+        )
         raise HTTPException(
             status_code=400,
-            detail="Data dictionary is empty in the database. Please upload a valid Data Dictionary Excel file in the Data Dictionary tab first."
+            detail=err_detail
         )
 
     # 1. Fetch from Lauramac
     try:
-        api_response = lauramac_client.fetch_loan_truedata(loan_id_input, seller_name_input)
+        api_response = lauramac_client.fetch_loan_truedata(
+            loan_id_input,
+            seller_name_input,
+            username=username,
+            email=email,
+            request_id=request_id,
+        )
     except (LauramacAuthError, LauramacAPIError) as lme:
+        log_api_ingestion(
+            "ERROR",
+            "API_INGESTION_ERROR",
+            f"[ReqID: {request_id}] Lauramac fetch failed for LoanId: {clean_loan_id}, Seller: {clean_seller} | Error: {str(lme)}",
+            username=username,
+            email=email,
+            audit_db=True,
+        )
         raise HTTPException(status_code=400, detail=str(lme))
     except Exception as ex:
-        raise HTTPException(status_code=502, detail=f"Failed to communicate with Lauramac API: {str(ex)}")
+        err_detail = f"Failed to communicate with Lauramac API: {str(ex)}"
+        log_api_ingestion(
+            "ERROR",
+            "API_INGESTION_ERROR",
+            f"[ReqID: {request_id}] {err_detail} | LoanId: {clean_loan_id}, Seller: {clean_seller}",
+            username=username,
+            email=email,
+            audit_db=True,
+        )
+        raise HTTPException(status_code=502, detail=err_detail)
 
     true_data_obj = api_response.get("True Data", {})
     if not true_data_obj or not isinstance(true_data_obj, dict):
+        err_detail = f"No 'True Data' object found in Lauramac response for Loan ID '{loan_id_input}' and Seller '{seller_name_input}'."
+        log_api_ingestion(
+            "ERROR",
+            "API_INGESTION_ERROR",
+            f"[ReqID: {request_id}] {err_detail}",
+            username=username,
+            email=email,
+            audit_db=True,
+        )
         raise HTTPException(
             status_code=400,
-            detail=f"No 'True Data' object found in Lauramac response for Loan ID '{loan_id_input}' and Seller '{seller_name_input}'."
+            detail=err_detail
         )
 
     extracted_loan_id = str(api_response.get("Loan Id") or true_data_obj.get("LoanID") or loan_id_input).strip()
@@ -573,7 +622,16 @@ def fetch_and_validate_loan_api(
         raw_all_rows.append(raw_row)
 
     if not labels:
-        raise HTTPException(status_code=400, detail="The Lauramac True Data payload does not contain any valid fields.")
+        err_detail = "The Lauramac True Data payload does not contain any valid fields."
+        log_api_ingestion(
+            "ERROR",
+            "API_INGESTION_ERROR",
+            f"[ReqID: {request_id}] {err_detail} | LoanId: {extracted_loan_id} | Seller: {clean_seller}",
+            username=username,
+            email=email,
+            audit_db=True,
+        )
+        raise HTTPException(status_code=400, detail=err_detail)
 
     try:
         results = evaluate_rows(
@@ -630,12 +688,23 @@ def fetch_and_validate_loan_api(
                     rec[k] = v
             response_records.append(rec)
 
-        log_event(
+        elapsed_ms = int((time.monotonic() - req_t0) * 1000)
+        matched_count = sum(1 for r in response_records if str(r.get("dictionary_match_status") or "").lower() == "matched")
+        unmatched_count = len(response_records) - matched_count
+        log_api_ingestion(
             "INFO",
             "API_INGESTION_SUCCESS",
-            f"Successfully validated API loan {extracted_loan_id} ({len(response_records)} records)",
+            (
+                f"[ReqID: {request_id}] Successfully validated API loan {extracted_loan_id} | Seller: {clean_seller} | "
+                f"Mode: {ingestion_mode} | TotalRecords: {len(response_records)} "
+                f"(DictMatched: {matched_count}, Unmatched: {unmatched_count}) | "
+                f"Summary: Valid={stats.get('Valid', 0)}, Invalid={stats.get('Invalid', 0)}, "
+                f"Blank={stats.get('Blank', 0)}, ReviewRequired={stats.get('Review Required', 0)} | "
+                f"ElapsedMs: {elapsed_ms}"
+            ),
             username=username,
-            email=email
+            email=email,
+            audit_db=True,
         )
 
         return {
@@ -651,7 +720,14 @@ def fetch_and_validate_loan_api(
         }
 
     except Exception as e:
-        log_event("ERROR", "API_INGESTION_ERROR", str(e), username=username, email=email)
+        log_api_ingestion(
+            "ERROR",
+            "API_INGESTION_ERROR",
+            f"[ReqID: {request_id}] Validation failed for LoanId: {extracted_loan_id}, Seller: {clean_seller} | Error: {str(e)}",
+            username=username,
+            email=email,
+            audit_db=True,
+        )
         raise HTTPException(status_code=500, detail=str(e))
 
 

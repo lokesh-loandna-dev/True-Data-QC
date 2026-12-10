@@ -540,16 +540,14 @@ const UploadPage = () => {
                 setApiError('');
                 setError('');
               }}
-              className={`flex-1 sm:flex-initial flex items-center justify-center gap-2 px-3.5 sm:px-4 py-2 rounded-md text-xs sm:text-sm transition-colors duration-150 cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)] ${
-                ingestionTab === 'api'
-                  ? 'bg-[var(--primary)] text-white font-semibold'
-                  : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-surface)]/60 font-medium'
-              }`}
+              className={`flex-1 sm:flex-initial flex items-center justify-center gap-2 px-3.5 sm:px-4 py-2 rounded-md text-xs sm:text-sm transition-colors duration-150 cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)] ${ingestionTab === 'api'
+                ? 'bg-[var(--primary)] text-white font-semibold'
+                : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-surface)]/60 font-medium'
+                }`}
             >
               <svg
-                className={`w-4 h-4 shrink-0 transition-colors duration-150 ${
-                  ingestionTab === 'api' ? 'text-white' : 'text-[var(--text-secondary)]'
-                }`}
+                className={`w-4 h-4 shrink-0 transition-colors duration-150 ${ingestionTab === 'api' ? 'text-white' : 'text-[var(--text-secondary)]'
+                  }`}
                 fill="none"
                 viewBox="0 0 24 24"
                 stroke="currentColor"
@@ -568,16 +566,14 @@ const UploadPage = () => {
                 setApiError('');
                 setError('');
               }}
-              className={`flex-1 sm:flex-initial flex items-center justify-center gap-2 px-3.5 sm:px-4 py-2 rounded-md text-xs sm:text-sm transition-colors duration-150 cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)] ${
-                ingestionTab === 'file'
-                  ? 'bg-[var(--primary)] text-white font-semibold'
-                  : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-surface)]/60 font-medium'
-              }`}
+              className={`flex-1 sm:flex-initial flex items-center justify-center gap-2 px-3.5 sm:px-4 py-2 rounded-md text-xs sm:text-sm transition-colors duration-150 cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)] ${ingestionTab === 'file'
+                ? 'bg-[var(--primary)] text-white font-semibold'
+                : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-surface)]/60 font-medium'
+                }`}
             >
               <svg
-                className={`w-4 h-4 shrink-0 transition-colors duration-150 ${
-                  ingestionTab === 'file' ? 'text-white' : 'text-[var(--text-secondary)]'
-                }`}
+                className={`w-4 h-4 shrink-0 transition-colors duration-150 ${ingestionTab === 'file' ? 'text-white' : 'text-[var(--text-secondary)]'
+                  }`}
                 fill="none"
                 viewBox="0 0 24 24"
                 stroke="currentColor"
@@ -626,11 +622,10 @@ const UploadPage = () => {
                   fileInputRef.current?.click();
                 }
               }}
-              className={`relative border-2 border-dashed rounded-lg p-10 text-center cursor-pointer transition-all duration-200 focus:outline-none focus:ring-2 focus:ring-[var(--focus-ring)] ${
-                dragActive
-                  ? 'border-[var(--primary)] bg-[var(--primary-soft)]'
-                  : 'border-[var(--border-strong)] hover:border-[var(--primary)] bg-[var(--bg-elevated)] hover:bg-[var(--bg-muted)]'
-              }`}
+              className={`relative border-2 border-dashed rounded-lg p-10 text-center cursor-pointer transition-all duration-200 focus:outline-none focus:ring-2 focus:ring-[var(--focus-ring)] ${dragActive
+                ? 'border-[var(--primary)] bg-[var(--primary-soft)]'
+                : 'border-[var(--border-strong)] hover:border-[var(--primary)] bg-[var(--bg-elevated)] hover:bg-[var(--bg-muted)]'
+                }`}
             >
               <input
                 type="file"
