@@ -87,7 +87,7 @@ const LoginPage = () => {
   const displayError = validationError || authError;
 
   return (
-    <AuthLayout title="Welcome Back" subtitle="Log in to access your dashboard">
+    <AuthLayout title="TrueData QC" subtitle="Log in to access your dashboard">
       <form onSubmit={handleSubmit} className="w-full" noValidate>
         {displayError && (
           displayError.toLowerCase().includes('approval') ? (

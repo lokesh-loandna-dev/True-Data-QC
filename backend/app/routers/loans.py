@@ -1196,13 +1196,10 @@ def _build_role_and_base_clauses(
     return base_clauses, params
 
 
-def _query_saved_packages(
-    conn,
+def _prepare_package_query_clauses(
     user_id: int,
     role: str,
     has_mode_col: bool,
-    page: Optional[int] = None,
-    limit: Optional[int] = None,
     search: Optional[str] = None,
     from_date: Optional[str] = None,
     to_date: Optional[str] = None,
@@ -1257,6 +1254,37 @@ def _query_saved_packages(
         order_sql = f"ORDER BY lp.uploaded_at {sort_direction if order_expr else 'DESC'}, lp.id DESC"
     else:
         order_sql = f"ORDER BY {order_expr} {sort_direction}, lp.uploaded_at DESC"
+
+    return base_clauses, params, needs_agg_for_query, where_sql, pkg_only_where_sql, order_sql
+
+
+def _query_saved_packages(
+    conn,
+    user_id: int,
+    role: str,
+    has_mode_col: bool,
+    page: Optional[int] = None,
+    limit: Optional[int] = None,
+    search: Optional[str] = None,
+    from_date: Optional[str] = None,
+    to_date: Optional[str] = None,
+    sort_by: Optional[str] = None,
+    sort_dir: Optional[str] = None,
+    filters: Optional[str] = None,
+):
+    base_clauses, params, needs_agg_for_query, where_sql, pkg_only_where_sql, order_sql = (
+        _prepare_package_query_clauses(
+            user_id=user_id,
+            role=role,
+            has_mode_col=has_mode_col,
+            search=search,
+            from_date=from_date,
+            to_date=to_date,
+            sort_by=sort_by,
+            sort_dir=sort_dir,
+            filters=filters,
+        )
+    )
 
     is_paginated = page is not None and limit is not None and limit > 0
     safe_page = max(1, page) if page is not None else 1
@@ -1650,8 +1678,14 @@ def get_package_filter_options(
 @router.get("/all-ids")
 def get_all_package_ids(
     user_id: int = Depends(get_current_user_id),
+    search: Optional[str] = None,
+    from_date: Optional[str] = None,
+    to_date: Optional[str] = None,
+    sort_by: Optional[str] = None,
+    sort_dir: Optional[str] = None,
+    filters: Optional[str] = None,
 ):
-    """Return all authorized package IDs and their row counts, irrespective of filters or pagination."""
+    """Return authorized package IDs and row counts matching active filters and sort order."""
     if not engine:
         raise HTTPException(status_code=500, detail="Database connection not initialized")
 
@@ -1663,36 +1697,55 @@ def get_all_package_ids(
             if not user_row:
                 raise HTTPException(status_code=404, detail="User not found")
             role = user_row[0]
+            has_mode_col = _check_has_ingestion_mode_col(conn)
 
-            role_clauses: List[str] = []
-            params: Dict[str, Any] = {}
-            if is_super_admin(role):
-                pass
-            elif is_admin_pre_underwriter(role):
-                role_clauses.append(
-                    "(lp.user_id = :user_id OR LOWER(LTRIM(RTRIM(u.role))) IN ('pre underwriter', 'pre underwrite'))"
+            _, params, needs_agg_for_query, where_sql, pkg_only_where_sql, order_sql = (
+                _prepare_package_query_clauses(
+                    user_id=user_id,
+                    role=role,
+                    has_mode_col=has_mode_col,
+                    search=search,
+                    from_date=from_date,
+                    to_date=to_date,
+                    sort_by=sort_by,
+                    sort_dir=sort_dir,
+                    filters=filters,
                 )
-                params["user_id"] = user_id
-            elif is_admin_junior_underwriter(role):
-                role_clauses.append(
-                    "(lp.user_id = :user_id OR LOWER(LTRIM(RTRIM(u.role))) IN ('junior underwriter', 'junior underwrite'))"
-                )
-                params["user_id"] = user_id
+            )
+
+            if needs_agg_for_query:
+                agg_subquery = f"""
+                    {_AGG_RECORD_SELECT}
+                    WHERE package_id IN (
+                        SELECT lp.id
+                        FROM loan_packages lp WITH (NOLOCK)
+                        LEFT JOIN users u ON lp.user_id = u.id
+                        {pkg_only_where_sql}
+                    )
+                    GROUP BY package_id
+                """
+                rows = conn.execute(
+                    text(f"""
+                        SELECT lp.id, lp.total_fields
+                        FROM loan_packages lp WITH (NOLOCK)
+                        LEFT JOIN users u ON lp.user_id = u.id
+                        LEFT JOIN ({agg_subquery}) agg ON lp.id = agg.package_id
+                        {where_sql}
+                        {order_sql}
+                    """),
+                    params,
+                ).fetchall()
             else:
-                role_clauses.append("lp.user_id = :user_id")
-                params["user_id"] = user_id
-
-            where_sql = (" WHERE " + " AND ".join(role_clauses)) if role_clauses else ""
-            rows = conn.execute(
-                text(f"""
-                    SELECT lp.id, lp.total_fields
-                    FROM loan_packages lp WITH (NOLOCK)
-                    LEFT JOIN users u ON lp.user_id = u.id
-                    {where_sql}
-                    ORDER BY lp.uploaded_at DESC, lp.id DESC
-                """),
-                params,
-            ).fetchall()
+                rows = conn.execute(
+                    text(f"""
+                        SELECT lp.id, lp.total_fields
+                        FROM loan_packages lp WITH (NOLOCK)
+                        LEFT JOIN users u ON lp.user_id = u.id
+                        {where_sql}
+                        {order_sql}
+                    """),
+                    params,
+                ).fetchall()
 
         packages = [{"id": r[0], "total_fields": int(r[1] or 0)} for r in rows]
         return {

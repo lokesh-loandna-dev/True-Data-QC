@@ -1,4 +1,4 @@
-import { useState, useEffect, useMemo, useCallback } from 'react';
+import { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import { useNavigate, Link } from 'react-router-dom';
 import { encodePackageId } from '../utils/routeCipher';
 import { useAuth } from '../hooks/useAuth';
@@ -201,7 +201,7 @@ const DashboardPage = () => {
   // Package Selection State for Bulk Download
   const [selectedPackageIds, setSelectedPackageIds] = useState(new Set());
   const [selectedPackageMeta, setSelectedPackageMeta] = useState({});
-  const [allPackagesCount, setAllPackagesCount] = useState(null);
+  const [selectAllScope, setSelectAllScope] = useState(null);
   const [selectAllLoading, setSelectAllLoading] = useState(false);
   const [bulkDownloadLoading, setBulkDownloadLoading] = useState(false);
   const [bulkDownloadProgress, setBulkDownloadProgress] = useState(0);
@@ -264,8 +264,7 @@ const DashboardPage = () => {
   }, [page, limit, searchTerm, fromDate, toDate, sortConfig, columnFilters, getUtcDateBounds]);
 
   const fetchPackages = useCallback(async () => {
-    const cached = getDashboardCache(cacheUserKey);
-    if (!cached) setLoading(true);
+    setLoading(true);
     setError('');
     try {
       const params = buildQueryParams({ include_filter_options: Object.keys(serverFilterOptions).length === 0 });
@@ -294,9 +293,16 @@ const DashboardPage = () => {
     }
   }, [buildQueryParams, serverFilterOptions, cacheUserKey]);
 
+  const isFirstFetchRef = useRef(true);
+
   useEffect(() => {
     let active = true;
     const cached = getDashboardCache(cacheUserKey);
+    const isInitialMount = isFirstFetchRef.current;
+    isFirstFetchRef.current = false;
+    if (!isInitialMount || !cached) {
+      setLoading(true);
+    }
     const currentFilterOptions = cached?.serverFilterOptions || serverFilterOptions;
     const params = buildQueryParams({ include_filter_options: Object.keys(currentFilterOptions).length === 0 });
     const reqKey = `dashboard:${cacheUserKey}:${JSON.stringify(params)}`;
@@ -321,14 +327,13 @@ const DashboardPage = () => {
           } else {
             setError('Failed to fetch saved packages.');
           }
+          setLoading(false);
         }
       })
       .catch(err => {
         if (active && err.name !== 'AbortError') {
           setError(err.message || 'An error occurred while fetching packages.');
         }
-      })
-      .finally(() => {
         if (active) {
           setLoading(false);
         }
@@ -400,7 +405,11 @@ const DashboardPage = () => {
         next.delete(packageId);
         return next;
       });
-      setAllPackagesCount(null);
+      setSelectAllScope(prev => {
+        if (!prev) return null;
+        const nextIds = prev.ids.filter(id => id !== packageId);
+        return nextIds.length > 0 ? { ...prev, ids: nextIds } : null;
+      });
       notify.success(`Package "${filename}" deleted successfully`);
       await fetchPackages();
     } catch (err) {
@@ -419,7 +428,7 @@ const DashboardPage = () => {
       notify.success('All saved loan packages cleared successfully');
       setSelectedPackageIds(new Set());
       setSelectedPackageMeta({});
-      setAllPackagesCount(null);
+      setSelectAllScope(null);
       setShowDeleteAllModal(false);
       await fetchPackages();
     } catch (err) {
@@ -444,7 +453,7 @@ const DashboardPage = () => {
       notify.success(`${ids.length} package(s) deleted successfully`);
       setSelectedPackageIds(new Set());
       setSelectedPackageMeta({});
-      setAllPackagesCount(null);
+      setSelectAllScope(null);
       setShowDeleteSelectedModal(false);
       await fetchPackages();
     } catch (err) {
@@ -628,27 +637,75 @@ const DashboardPage = () => {
   const MAX_BULK_SELECTION = 100;
 
   const isFiltered = Boolean(fromDate || toDate || searchTerm || Object.keys(columnFilters || {}).length > 0);
+  const selectionScopeKey = useMemo(() => JSON.stringify({
+    search: searchTerm || '',
+    fromDate: fromDate || '',
+    toDate: toDate || '',
+    sortBy: sortConfig?.key || 'uploaded_at',
+    sortDir: sortConfig?.direction || 'desc',
+    filters: columnFilters || {},
+  }), [searchTerm, fromDate, toDate, sortConfig, columnFilters]);
+
   const isAllPackagesSelected = useMemo(() => {
-    if (selectedPackageIds.size === 0) return false;
-    if (allPackagesCount !== null) {
-      return allPackagesCount > 0 && selectedPackageIds.size >= Math.min(allPackagesCount, MAX_BULK_SELECTION);
+    if (selectedPackageIds.size === 0 || totalCount <= 0) return false;
+    if (
+      selectAllScope &&
+      selectAllScope.key === selectionScopeKey &&
+      selectAllScope.ids.length > 0 &&
+      selectAllScope.ids.every((id) => selectedPackageIds.has(id))
+    ) {
+      return true;
     }
-    return !isFiltered && totalCount > 0 && selectedPackageIds.size >= Math.min(totalCount, MAX_BULK_SELECTION);
-  }, [selectedPackageIds, allPackagesCount, isFiltered, totalCount]);
+    if (
+      dateFilteredPackages.length > 0 &&
+      dateFilteredPackages.length === totalCount &&
+      totalCount <= MAX_BULK_SELECTION
+    ) {
+      return dateFilteredPackages.every((p) => selectedPackageIds.has(p.id));
+    }
+    return false;
+  }, [selectedPackageIds, totalCount, selectAllScope, selectionScopeKey, dateFilteredPackages]);
   const isSomePackagesSelected = !isAllPackagesSelected && selectedPackageIds.size > 0;
 
-  // Toggle selection for ALL authorized packages irrespective of active filters and pagination
+  // Toggle selection for authorized packages within active filters and sort order (max 100)
   const handleToggleSelectAll = useCallback(async () => {
-    if (selectAllLoading) return;
+    if (selectAllLoading || loading) return;
     if (isAllPackagesSelected) {
       setSelectedPackageIds(new Set());
       setSelectedPackageMeta({});
+      setSelectAllScope(null);
+      return;
+    }
+
+    // All matching records are already loaded on the current page: select immediately without an API round-trip
+    if (
+      dateFilteredPackages.length > 0 &&
+      dateFilteredPackages.length === totalCount &&
+      totalCount <= MAX_BULK_SELECTION
+    ) {
+      const allIds = new Set();
+      const meta = {};
+      for (const p of dateFilteredPackages) {
+        allIds.add(p.id);
+        meta[p.id] = Number(p.total_fields) || 0;
+      }
+      setSelectedPackageIds(allIds);
+      setSelectedPackageMeta(meta);
+      setSelectAllScope({ key: selectionScopeKey, ids: Array.from(allIds) });
       return;
     }
 
     setSelectAllLoading(true);
     try {
-      const response = await loanService.getAllPackageIds();
+      const { fromIso, toIso } = getUtcDateBounds(fromDate, toDate);
+      const response = await loanService.getAllPackageIds({
+        search: searchTerm,
+        from_date: fromIso,
+        to_date: toIso,
+        sort_by: sortConfig?.key || 'uploaded_at',
+        sort_dir: sortConfig?.direction || 'desc',
+        filters: columnFilters,
+      });
       if (response.status === 'success' && Array.isArray(response.packages)) {
         const packagesToSelect = response.packages.slice(0, MAX_BULK_SELECTION);
         const allIds = new Set();
@@ -659,7 +716,11 @@ const DashboardPage = () => {
         }
         setSelectedPackageIds(allIds);
         setSelectedPackageMeta(meta);
-        setAllPackagesCount(response.total ?? response.packages.length);
+        setSelectAllScope(
+          allIds.size > 0
+            ? { key: selectionScopeKey, ids: Array.from(allIds) }
+            : null
+        );
         if (response.packages.length > MAX_BULK_SELECTION) {
           notify.warning(`Maximum ${MAX_BULK_SELECTION} records can be selected at a time. Selected the first ${MAX_BULK_SELECTION} records.`);
         }
@@ -672,7 +733,20 @@ const DashboardPage = () => {
     } finally {
       setSelectAllLoading(false);
     }
-  }, [selectAllLoading, isAllPackagesSelected]);
+  }, [
+    selectAllLoading,
+    loading,
+    isAllPackagesSelected,
+    dateFilteredPackages,
+    totalCount,
+    fromDate,
+    toDate,
+    searchTerm,
+    sortConfig,
+    columnFilters,
+    getUtcDateBounds,
+    selectionScopeKey,
+  ]);
 
   const handleToggleSelectRow = useCallback((pkgId, totalFields = 0) => {
     if (!selectedPackageIds.has(pkgId) && selectedPackageIds.size >= MAX_BULK_SELECTION) {
@@ -782,6 +856,17 @@ const DashboardPage = () => {
 
   // Bulk download action rendered next to Search All Columns input
   const bulkDownloadAction = useMemo(() => {
+    if (selectAllLoading) {
+      return (
+        <div className="inline-flex items-center h-9 bg-[var(--bg-elevated)] border border-[var(--border)] rounded-lg shadow-2xs px-3 gap-2 select-none shrink-0 text-xs font-semibold text-[var(--text-secondary)]">
+          <svg className="animate-spin w-3.5 h-3.5 text-[var(--primary)] shrink-0" fill="none" viewBox="0 0 24 24">
+            <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth={4}></circle>
+            <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
+          </svg>
+          <span>Selecting packages...</span>
+        </div>
+      );
+    }
     if (selectedCount <= 1) return null;
 
     return (
@@ -860,6 +945,7 @@ const DashboardPage = () => {
             onClick={() => {
               setSelectedPackageIds(new Set());
               setSelectedPackageMeta({});
+              setSelectAllScope(null);
             }}
             disabled={bulkDownloadLoading}
             className="p-1 text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-muted)] rounded transition-colors cursor-pointer disabled:opacity-40 disabled:pointer-events-none"
@@ -872,7 +958,7 @@ const DashboardPage = () => {
         </Tooltip>
       </div>
     );
-  }, [selectedCount, selectedTotalRows, bulkDownloadLoading, bulkDownloadProgress, handleBulkDownload, bulkDeleteLoading, isAnyAdmin]);
+  }, [selectedCount, selectedTotalRows, selectAllLoading, bulkDownloadLoading, bulkDownloadProgress, handleBulkDownload, bulkDeleteLoading, isAnyAdmin]);
 
   // Main Dashboard Saved Packages Table Columns
   const packageColumns = useMemo(() => {
@@ -881,17 +967,30 @@ const DashboardPage = () => {
         header: () => {
           return (
             <div className="flex items-center gap-2">
-              <input
-                type="checkbox"
-                ref={(el) => {
-                  if (el) el.indeterminate = isSomePackagesSelected;
-                }}
-                checked={isAllPackagesSelected}
-                disabled={selectAllLoading}
-                onChange={handleToggleSelectAll}
-                className="w-4 h-4 rounded border-[var(--border-strong)] text-[var(--primary)] focus:ring-[var(--focus-ring)]/30 cursor-pointer accent-[var(--primary)] disabled:opacity-50"
-                title={isAllPackagesSelected ? "Deselect all packages" : "Select all packages (across all pages & filters)"}
-              />
+              {selectAllLoading ? (
+                <span
+                  className="inline-flex items-center justify-center w-4 h-4 shrink-0"
+                  title="Selecting packages..."
+                  aria-label="Selecting packages"
+                >
+                  <svg className="animate-spin w-4 h-4 text-white" fill="none" viewBox="0 0 24 24">
+                    <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth={4}></circle>
+                    <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
+                  </svg>
+                </span>
+              ) : (
+                <input
+                  type="checkbox"
+                  ref={(el) => {
+                    if (el) el.indeterminate = isSomePackagesSelected;
+                  }}
+                  checked={isAllPackagesSelected}
+                  disabled={loading || (!isAllPackagesSelected && totalCount === 0)}
+                  onChange={handleToggleSelectAll}
+                  className="w-4 h-4 rounded border-[var(--border-strong)] text-[var(--primary)] focus:ring-[var(--focus-ring)]/30 cursor-pointer accent-[var(--primary)] disabled:opacity-50 disabled:cursor-not-allowed"
+                  title={isAllPackagesSelected ? "Deselect all packages" : (isFiltered ? "Select all filtered packages (max 100)" : "Select all packages (max 100)")}
+                />
+              )}
               <span className="font-semibold text-white select-none">S.No.</span>
             </div>
           );
@@ -902,14 +1001,26 @@ const DashboardPage = () => {
         cellClassName: 'sticky left-0 z-10 bg-[var(--bg-surface)] group-hover:bg-[var(--bg-muted)] dark:group-hover:bg-[var(--bg-elevated)] border-r border-[var(--border)] shadow-[2px_0_5px_-2px_rgba(0,0,0,0.06)] min-w-[105px]',
         render: (pkg, index, globalIndexOffset = 0, isExpanded = false) => (
           <div className="flex items-center gap-2">
-            <input
-              type="checkbox"
-              checked={selectedPackageIds.has(pkg.id)}
-              onChange={() => handleToggleSelectRow(pkg.id, pkg.total_fields)}
-              onClick={(e) => e.stopPropagation()}
-              className="w-4 h-4 rounded border-[var(--border-strong)] text-[var(--primary)] focus:ring-[var(--focus-ring)]/30 cursor-pointer accent-[var(--primary)]"
-              title={`Select ${pkg.filename} (${pkg.total_fields || 0} rows)`}
-            />
+            {selectAllLoading ? (
+              <span
+                className="inline-flex items-center justify-center w-4 h-4 shrink-0"
+                aria-hidden="true"
+              >
+                <svg className="animate-spin w-3.5 h-3.5 text-[var(--primary)]" fill="none" viewBox="0 0 24 24">
+                  <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth={4}></circle>
+                  <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
+                </svg>
+              </span>
+            ) : (
+              <input
+                type="checkbox"
+                checked={selectedPackageIds.has(pkg.id)}
+                onChange={() => handleToggleSelectRow(pkg.id, pkg.total_fields)}
+                onClick={(e) => e.stopPropagation()}
+                className="w-4 h-4 rounded border-[var(--border-strong)] text-[var(--primary)] focus:ring-[var(--focus-ring)]/30 cursor-pointer accent-[var(--primary)]"
+                title={`Select ${pkg.filename} (${pkg.total_fields || 0} rows)`}
+              />
+            )}
             <span
               className={`p-1 rounded-md text-[var(--text-disabled)] group-hover:text-[var(--primary)] transition-all duration-200 ${isExpanded ? 'rotate-90 text-[var(--primary)] bg-[var(--primary-soft)]' : ''
                 }`}
@@ -1273,6 +1384,9 @@ const DashboardPage = () => {
     selectedPackageIds,
     isAllPackagesSelected,
     isSomePackagesSelected,
+    isFiltered,
+    loading,
+    totalCount,
     selectAllLoading,
     handleToggleSelectAll,
     handleToggleSelectRow

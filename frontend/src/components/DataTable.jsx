@@ -1346,21 +1346,12 @@ export const DataTable = ({
             </div>
 
             {/* Mobile Cards Container */}
-            {loading && data.length > 0 && (
-              <div
-                role="progressbar"
-                aria-label="Updating table data"
-                className="table-loading-bar h-0.5 w-full"
-              />
-            )}
             <div
               aria-busy={loading ? 'true' : undefined}
-              className={`p-3 flex flex-col gap-3 transition-opacity duration-150 ${
-                loading && data.length > 0 ? 'opacity-60 pointer-events-none' : ''
-              }`}
+              className="p-3 flex flex-col gap-3"
             >
-              {loading && data.length === 0 ? (
-                <TableCardSkeleton count={Math.min(defaultItemsPerPage || 5, 5)} />
+              {loading ? (
+                <TableCardSkeleton count={Math.min(itemsPerPage || defaultItemsPerPage || 5, 5)} />
               ) : paginatedData.length > 0 ? (
                 paginatedData.map((row, rowIndex) => {
                   const currentKey = getRowKey(row, rowIndex);
@@ -1666,24 +1657,11 @@ export const DataTable = ({
             </thead>
             <tbody
               aria-busy={loading ? 'true' : undefined}
-              className={`divide-y divide-[var(--border)] dark:divide-[#2D3748] bg-[var(--bg-surface)] dark:bg-[#111827] transition-opacity duration-150 ${
-                loading && data.length > 0 ? 'opacity-60 pointer-events-none' : ''
-              }`}
+              className="divide-y divide-[var(--border)] dark:divide-[#2D3748] bg-[var(--bg-surface)] dark:bg-[#111827]"
             >
-              {loading && data.length > 0 && (
-                <tr>
-                  <td colSpan={columns.length} className="p-0 border-0">
-                    <div
-                      role="progressbar"
-                      aria-label="Updating table data"
-                      className="table-loading-bar h-0.5 w-full"
-                    />
-                  </td>
-                </tr>
-              )}
-              {loading && data.length === 0 ? (
+              {loading ? (
                 <TableSkeleton
-                  rows={Math.min(defaultItemsPerPage || 5, 8)}
+                  rows={Math.min(itemsPerPage || defaultItemsPerPage || 5, 8)}
                   cols={columns.length}
                   columns={columns}
                   density={density}

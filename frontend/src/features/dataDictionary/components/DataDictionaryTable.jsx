@@ -134,7 +134,7 @@ const DataDictionaryTable = () => {
 
   const fetchData = async () => {
     try {
-      if (!getDataDictionaryCache(cacheKey)) setLoading(true);
+      setLoading(true);
       setError('');
       const params = {
         page,
@@ -178,8 +178,16 @@ const DataDictionaryTable = () => {
     }
   };
 
+  const isFirstFetchRef = useRef(true);
+
   useEffect(() => {
     let active = true;
+    const cached = getDataDictionaryCache(cacheKey);
+    const isInitialMount = isFirstFetchRef.current;
+    isFirstFetchRef.current = false;
+    if (!isInitialMount || !cached) {
+      setLoading(true);
+    }
     const params = {
       page,
       limit,
@@ -215,17 +223,15 @@ const DataDictionaryTable = () => {
           const allCols = response.columns.filter((c) => c !== 'created_at');
           setSelectedColumnKeys(allCols);
         }
+        setLoading(false);
+        setColumnsLoading(false);
       })
       .catch((err) => {
         if (!active) return;
         const errMsg = err.message || 'Failed to fetch data dictionary records';
         setError(errMsg);
-      })
-      .finally(() => {
-        if (active) {
-          setLoading(false);
-          setColumnsLoading(false);
-        }
+        setLoading(false);
+        setColumnsLoading(false);
       });
     return () => {
       active = false;

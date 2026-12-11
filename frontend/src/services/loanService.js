@@ -69,8 +69,9 @@ export const loanService = {
     return api.get(`/api/loans/filter-options?${query.toString()}`, options);
   },
 
-  getAllPackageIds: async () => {
-    return api.get('/api/loans/all-ids');
+  getAllPackageIds: async (params = {}) => {
+    const qs = _buildPackagesQuery(params);
+    return api.get(qs ? `/api/loans/all-ids?${qs}` : '/api/loans/all-ids');
   },
 
   exportPackagesExcel: async (params = {}, onProgress = null) => {
