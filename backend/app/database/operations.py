@@ -349,7 +349,7 @@ def consume_password_reset_otp(email: str) -> bool:
 
 
 # ============================================================================
-# ACTIVITY LOGS (INGESTED / UPDATED / DELETED AUDIT TRAIL)
+# ACTIVITY LOGS (INGESTED / UPDATED / DELETED FILE AUDIT TRAIL)
 # ============================================================================
 
 def _resolve_activity_actor(
@@ -370,14 +370,15 @@ def _resolve_activity_actor(
 
 def create_activity_logs_batch(entries: list[dict]) -> bool:
     """
-    Persist one or more business activity log entries into dbo.activity_logs.
+    Write one or more business activity log entries to backend/logs/activity.log.
     Non-blocking: errors are logged to stderr so primary mutations never fail.
     """
-    if not engine or not entries:
+    if not entries:
         return False
     try:
+        from app.logger import log_activity
+
         actor_cache: dict[int, tuple[str | None, str | None, str | None]] = {}
-        rows_to_insert = []
         for entry in entries:
             uid = entry.get("user_id")
             uname = entry.get("username")
@@ -391,32 +392,19 @@ def create_activity_logs_batch(entries: list[dict]) -> bool:
                 uemail = uemail if uemail is not None else c_email
                 urole = urole if urole is not None else c_role
 
-            rows_to_insert.append({
-                "action_type": str(entry.get("action_type") or "").strip().upper(),
-                "module": str(entry.get("module") or "").strip(),
-                "entity_id": entry.get("entity_id"),
-                "loan_id": str(entry["loan_id"]) if entry.get("loan_id") is not None else None,
-                "filename": str(entry["filename"]) if entry.get("filename") is not None else None,
-                "ingestion_mode": str(entry["ingestion_mode"]) if entry.get("ingestion_mode") is not None else None,
-                "record_count": entry.get("record_count"),
-                "user_id": uid,
-                "username": uname or "System",
-                "email": uemail or None,
-                "user_role": urole or None,
-            })
-
-        insert_sql = text("""
-            INSERT INTO dbo.activity_logs (
-                created_at, action_type, module, entity_id, loan_id, filename,
-                ingestion_mode, record_count, user_id, username, email, user_role
+            log_activity(
+                action_type=str(entry.get("action_type") or "").strip().upper(),
+                module=str(entry.get("module") or "").strip(),
+                user_id=uid,
+                username=uname or "System",
+                email=uemail or None,
+                user_role=urole or None,
+                entity_id=entry.get("entity_id"),
+                loan_id=str(entry["loan_id"]) if entry.get("loan_id") is not None else None,
+                filename=str(entry["filename"]) if entry.get("filename") is not None else None,
+                ingestion_mode=str(entry["ingestion_mode"]) if entry.get("ingestion_mode") is not None else None,
+                record_count=entry.get("record_count"),
             )
-            VALUES (
-                SYSUTCDATETIME(), :action_type, :module, :entity_id, :loan_id, :filename,
-                :ingestion_mode, :record_count, :user_id, :username, :email, :user_role
-            )
-        """)
-        with engine.begin() as conn:
-            conn.execute(insert_sql, rows_to_insert)
         return True
     except Exception as e:
         import sys
@@ -437,7 +425,7 @@ def create_activity_log(
     ingestion_mode: str | None = None,
     record_count: int | None = None,
 ) -> bool:
-    """Persist a single INGESTED / UPDATED / DELETED entry into dbo.activity_logs."""
+    """Write a single INGESTED / UPDATED / DELETED entry to backend/logs/activity.log."""
     return create_activity_logs_batch([{
         "action_type": action_type,
         "module": module,

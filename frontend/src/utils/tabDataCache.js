@@ -1,14 +1,12 @@
 import { loanService } from '../services/loanService';
 import { dataDictionaryService } from '../services/dataDictionaryService';
 import { prohanceService } from '../services/prohanceService';
-import { activityLogService } from '../services/activityLogService';
 import { loadPersistedTableState } from './tablePersistence';
 import { useUserStore } from '../features/userManagement/store/useUserStore';
 
 const dashboardCache = new Map();
 const dataDictionaryCache = new Map();
 const prohanceCache = new Map();
-const activityLogCache = new Map();
 const inFlightRequests = new Map();
 
 export const getUserCacheKey = (user) => user?.id || user?.username || 'default';
@@ -31,9 +29,6 @@ export const setDataDictionaryCache = (userKey, value) => dataDictionaryCache.se
 
 export const getProhanceCache = (userKey) => prohanceCache.get(userKey);
 export const setProhanceCache = (userKey, value) => prohanceCache.set(userKey, value);
-
-export const getActivityLogCache = (userKey) => activityLogCache.get(userKey);
-export const setActivityLogCache = (userKey, value) => activityLogCache.set(userKey, value);
 
 /**
  * Deduplicate concurrent requests for the same key so hover-prefetch + mount never double-fetch.
@@ -158,45 +153,6 @@ export const prefetchTabData = (path, user) => {
     return;
   }
 
-  if (path === '/activity-log' && !activityLogCache.has(userKey)) {
-    const page = loadPersistedTableState('activity_logs:page', 1);
-    const limit = loadPersistedTableState('activity_logs:limit', 10);
-    const search = loadPersistedTableState('activity_logs:searchTerm', '');
-    const actionType = loadPersistedTableState('activity_logs:actionFilter', 'ALL');
-    const sortConfig = loadPersistedTableState('activity_logs:sortConfig', { key: 'created_at', direction: 'desc' });
-    const filters = loadPersistedTableState('activity_logs:columnFilters', {});
-    const fromDate = loadPersistedTableState('activity_logs:fromDate', '');
-    const toDate = loadPersistedTableState('activity_logs:toDate', '');
-    const { fromIso, toIso } = getUtcDateBounds(fromDate, toDate);
-
-    const params = {
-      page,
-      limit,
-      search,
-      action_type: actionType,
-      from_date: fromIso,
-      to_date: toIso,
-      sort_by: sortConfig?.key || 'created_at',
-      sort_dir: sortConfig?.direction || 'desc',
-      filters,
-      include_filter_options: true,
-    };
-    const reqKey = `activity-log:${userKey}:${JSON.stringify(params)}`;
-    dedupeRequest(reqKey, async () => {
-      const response = await activityLogService.getActivityLogs(params);
-      if (response?.status === 'success') {
-        const nextLogs = response.logs || [];
-        activityLogCache.set(userKey, {
-          logs: nextLogs,
-          totalCount: response.total ?? nextLogs.length,
-          serverFilterOptions: response.filter_options || {},
-        });
-      }
-      return response;
-    }).catch(() => {});
-    return;
-  }
-
   if (path === '/prohance' && isAnyAdminRole(user?.role) && !prohanceCache.has(userKey)) {
     const reqKey = `prohance:${userKey}`;
     dedupeRequest(reqKey, async () => {
@@ -213,7 +169,6 @@ export const clearTabDataCaches = () => {
   dashboardCache.clear();
   dataDictionaryCache.clear();
   prohanceCache.clear();
-  activityLogCache.clear();
   inFlightRequests.clear();
   useUserStore.setState({ users: [], loading: false, error: null });
 };

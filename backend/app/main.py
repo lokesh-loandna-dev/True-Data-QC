@@ -12,7 +12,6 @@ from app.auth import router as auth_router
 from app.routers.users import router as users_router
 from app.routers.data_dictionary import router as data_dictionary_router
 from app.routers.loans import router as loans_router, PRE_UW_RULES, JUNIOR_UW_RULES
-from app.routers.activity_logs import router as activity_logs_router
 from app.logger import log_event, cleanup_old_logs
 
 from prohance.app.main import router as prohance_router
@@ -79,7 +78,6 @@ app.include_router(auth_router)
 app.include_router(users_router)
 app.include_router(data_dictionary_router)
 app.include_router(loans_router)
-app.include_router(activity_logs_router)
 app.include_router(prohance_router)
 
 @app.get("/")
