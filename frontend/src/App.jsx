@@ -8,17 +8,17 @@ import { PageSkeleton, PageContentSkeleton } from './components/SkeletonLoader';
 import SessionTimeoutHandler from './components/SessionTimeoutHandler';
 import Header from './layout/Header';
 import { routeLoaders } from './routes/routeLoaders';
-import DashboardPage from './pages/DashboardPage';
-import UserManagementPage from './pages/UserManagementPage';
-import DataDictionaryPage from './pages/DataDictionaryPage';
-import UploadPage from './pages/UploadPage';
-import ProhancePage from './pages/ProhancePage';
 
-// Lazy imports for auth pages and detail view
+// Lazy imports for all page routes so initial bundle stays minimal
 const LoginPage = lazy(routeLoaders['/login']);
 const RegisterPage = lazy(routeLoaders['/register']);
 const ForgotPasswordPage = lazy(routeLoaders['/forgot-password']);
+const DashboardPage = lazy(routeLoaders['/dashboard']);
 const PackageAuditPage = lazy(routeLoaders['/dashboard/package']);
+const UserManagementPage = lazy(routeLoaders['/users']);
+const DataDictionaryPage = lazy(routeLoaders['/data-dictionary']);
+const UploadPage = lazy(routeLoaders['/upload']);
+const ProhancePage = lazy(routeLoaders['/prohance']);
 
 /**
  * Persistent authenticated shell so Header stays mounted across tab switches

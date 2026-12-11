@@ -155,6 +155,7 @@ def login_user(req: UserLoginRequest):
         "token": access_token,
         "access_token": access_token,
         "refresh_token": refresh_token,
+        "session_timeout": SESSION_TIMEOUT_MINUTES,
         "user": {
             "id": user["id"],
             "username": user["username"],
@@ -342,6 +343,7 @@ def get_profile(user_id: int = Depends(get_current_user_id)):
     log_event("INFO", "PROFILE_FETCHED", "User profile fetched successfully", username=user.get("username"), email=user.get("email"))
     return {
         "status": "success",
+        "session_timeout": SESSION_TIMEOUT_MINUTES,
         "user": user
     }
 
@@ -380,6 +382,7 @@ def refresh_session_token(
         "token": new_access_token,
         "access_token": new_access_token,
         "refresh_token": new_refresh_token,
+        "session_timeout": SESSION_TIMEOUT_MINUTES,
         "user": user
     }
 

@@ -112,11 +112,8 @@ def ensure_dict_meta_cache():
     return _DICT_META_CACHE
 
 
-# Initialize on module load
-try:
-    ensure_dict_meta_cache()
-except Exception:
-    pass
+# Metadata cache populates lazily on first data-dictionary request rather than on
+# module import so multi-worker startup does not execute ~19 DISTINCT queries per worker.
 
 
 @router.post("/upload")

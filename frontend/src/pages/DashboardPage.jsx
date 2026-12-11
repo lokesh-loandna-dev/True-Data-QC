@@ -267,7 +267,7 @@ const DashboardPage = () => {
     setLoading(true);
     setError('');
     try {
-      const params = buildQueryParams({ include_filter_options: Object.keys(serverFilterOptions).length === 0 });
+      const params = buildQueryParams();
       const response = await loanService.getPackages(params);
       if (response.status === 'success') {
         const nextPackages = response.packages || [];
@@ -304,7 +304,7 @@ const DashboardPage = () => {
       setLoading(true);
     }
     const currentFilterOptions = cached?.serverFilterOptions || serverFilterOptions;
-    const params = buildQueryParams({ include_filter_options: Object.keys(currentFilterOptions).length === 0 });
+    const params = buildQueryParams();
     const reqKey = `dashboard:${cacheUserKey}:${JSON.stringify(params)}`;
     dedupeRequest(reqKey, () => loanService.getPackages(params))
       .then(response => {

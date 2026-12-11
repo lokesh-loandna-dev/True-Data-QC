@@ -9,6 +9,7 @@ export const AuthContext = createContext(null);
 
 export const AuthProvider = ({ children }) => {
   const [user, setUser] = useState(null);
+  const [sessionTimeoutMinutes, setSessionTimeoutMinutes] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
 
@@ -20,6 +21,9 @@ export const AuthProvider = ({ children }) => {
         try {
           const profile = await authApi.getProfile();
           setUser(profile.user || profile);
+          if (typeof profile?.session_timeout === 'number' && profile.session_timeout > 0) {
+            setSessionTimeoutMinutes(profile.session_timeout);
+          }
         } catch (err) {
           console.error('Failed to restore auth session:', err);
           api.clearToken();
@@ -52,6 +56,7 @@ export const AuthProvider = ({ children }) => {
         api.clearToken();
         clearTabDataCaches();
         setUser(null);
+        setSessionTimeoutMinutes(null);
         setError(null);
       }
     };
@@ -82,6 +87,9 @@ export const AuthProvider = ({ children }) => {
         localStorage.removeItem('ops_qc_logout_event');
       }
       setUser(loggedInUser);
+      if (typeof response?.session_timeout === 'number' && response.session_timeout > 0) {
+        setSessionTimeoutMinutes(response.session_timeout);
+      }
       return loggedInUser;
     } catch (err) {
       const errMsg = err.message || 'Login failed';
@@ -186,6 +194,7 @@ export const AuthProvider = ({ children }) => {
       }
     }
     setUser(null);
+    setSessionTimeoutMinutes(null);
     setError(null);
 
     if (reason === 'unauthorized') {
@@ -209,6 +218,9 @@ export const AuthProvider = ({ children }) => {
         if (response.user) {
           setUser(response.user);
         }
+        if (typeof response?.session_timeout === 'number' && response.session_timeout > 0) {
+          setSessionTimeoutMinutes(response.session_timeout);
+        }
         if (typeof window !== 'undefined') {
           sessionStorage.setItem('session_start_time', Date.now().toString());
           localStorage.setItem('ops_qc_last_activity', Date.now().toString());
@@ -222,6 +234,7 @@ export const AuthProvider = ({ children }) => {
 
   const value = useMemo(() => ({
     user,
+    sessionTimeoutMinutes,
     loading,
     error,
     login,
@@ -235,6 +248,7 @@ export const AuthProvider = ({ children }) => {
     isAuthenticated: !!user
   }), [
     user,
+    sessionTimeoutMinutes,
     loading,
     error,
     login,

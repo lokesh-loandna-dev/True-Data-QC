@@ -5,7 +5,6 @@ import { Link, useLocation, useNavigate } from 'react-router-dom';
 import logoDark from '../assets/loandna_logo_dark.png';
 import logoLight from '../assets/loandna_logo_light.png';
 import { prefetchRoute } from '../routes/routeLoaders';
-import { prefetchTabData } from '../utils/tabDataCache';
 
 const isAnyAdmin = (role) => {
   const lower = (role || '').trim().toLowerCase();
@@ -138,22 +137,22 @@ const Header = () => {
     return links;
   }, [user?.role]);
 
-  // Prefetch accessible route chunks and warm tab data caches on idle so first tab click is instant
+  // Prefetch accessible JS route chunks on idle so tab switching avoids chunk load delay
+  // without firing speculative API requests for unvisited tabs.
   useEffect(() => {
     if (!user) return;
     const paths = navLinks.map((l) => l.path);
-    const warmTabs = () => {
+    const warmRoutes = () => {
       paths.forEach((p) => {
         prefetchRoute(p);
-        prefetchTabData(p, user);
       });
     };
 
     if (typeof window !== 'undefined' && 'requestIdleCallback' in window) {
-      const id = window.requestIdleCallback(warmTabs, { timeout: 1200 });
+      const id = window.requestIdleCallback(warmRoutes, { timeout: 1200 });
       return () => window.cancelIdleCallback(id);
     }
-    const timer = setTimeout(warmTabs, 600);
+    const timer = setTimeout(warmRoutes, 600);
     return () => clearTimeout(timer);
   }, [navLinks, user]);
 
@@ -272,11 +271,9 @@ const Header = () => {
                   to={link.path}
                   onMouseEnter={() => {
                     prefetchRoute(link.path);
-                    prefetchTabData(link.path, user);
                   }}
                   onFocus={() => {
                     prefetchRoute(link.path);
-                    prefetchTabData(link.path, user);
                   }}
                   onPointerDown={() => {
                     if (location.pathname !== link.path) {
@@ -493,11 +490,9 @@ const Header = () => {
                         to={link.path}
                         onMouseEnter={() => {
                           prefetchRoute(link.path);
-                          prefetchTabData(link.path, user);
                         }}
                         onFocus={() => {
                           prefetchRoute(link.path);
-                          prefetchTabData(link.path, user);
                         }}
                         onClick={() => setIsMobileMenuOpen(false)}
                         className={`flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-sm font-medium transition-colors duration-150 ${

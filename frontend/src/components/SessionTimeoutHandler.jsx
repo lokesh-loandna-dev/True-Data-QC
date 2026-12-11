@@ -13,9 +13,13 @@ import { authApi } from '../services/api';
  */
 const SessionTimeoutHandler = () => {
   const navigate = useNavigate();
-  const { isAuthenticated, user, logout, refreshSession } = useAuth();
+  const { isAuthenticated, user, sessionTimeoutMinutes, logout, refreshSession } = useAuth();
 
-  const [timeoutMinutes, setTimeoutMinutes] = useState(30);
+  const [fallbackTimeoutMinutes, setFallbackTimeoutMinutes] = useState(30);
+  const timeoutMinutes =
+    typeof sessionTimeoutMinutes === 'number' && sessionTimeoutMinutes > 0
+      ? sessionTimeoutMinutes
+      : fallbackTimeoutMinutes;
   const [isWarningOpen, setIsWarningOpen] = useState(
     typeof window !== 'undefined' && sessionStorage.getItem('session_expired_flag') === 'true'
   );
@@ -30,19 +34,20 @@ const SessionTimeoutHandler = () => {
   const primaryBtnRef = useRef(null);
   const lastActivityWriteRef = useRef(0);
 
-  // ─── Fetch session timeout config ───────────────────────────────────────────
+  // ─── Fetch session timeout config only if auth payload did not provide it ───
   useEffect(() => {
     if (!isAuthenticated) return;
+    if (typeof sessionTimeoutMinutes === 'number' && sessionTimeoutMinutes > 0) return;
     const fetchTimeout = async () => {
       try {
         const response = await authApi.getSessionTimeout();
-        if (response?.session_timeout) setTimeoutMinutes(response.session_timeout);
+        if (response?.session_timeout) setFallbackTimeoutMinutes(response.session_timeout);
       } catch {
-        setTimeoutMinutes(30);
+        setFallbackTimeoutMinutes(30);
       }
     };
     fetchTimeout();
-  }, [isAuthenticated]);
+  }, [isAuthenticated, sessionTimeoutMinutes]);
 
   // ─── Session tick (adaptive setTimeout: 1s only during warning countdown) ───
   useEffect(() => {
