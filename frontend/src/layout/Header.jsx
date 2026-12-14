@@ -310,8 +310,8 @@ const Header = () => {
 
         {/* Right Side: User Profile & Mobile Menu Toggle */}
         <div className="flex items-center space-x-2 sm:space-x-4 flex-shrink-0">
-          {/* User Profile Dropdown */}
-          <div className="relative" ref={dropdownRef}>
+          {/* User Profile Dropdown (Hidden on mobile) */}
+          <div className="relative hidden md:block" ref={dropdownRef}>
             <button
               type="button"
               onClick={() => setIsDropdownOpen((prev) => !prev)}

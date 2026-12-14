@@ -1463,7 +1463,7 @@ const DashboardPage = () => {
         {/* Action Utilities Group */}
         <div className="flex items-center gap-2 shrink-0">
           {/* Export Button */}
-          <Tooltip text={isFiltered ? `Export ${count} filtered package(s) to Excel` : 'Export packages to Excel'} position="bottom">
+          <Tooltip text={isFiltered ? `Export ${count} filtered package(s) to Excel` : 'Export all packages to excel'} position="bottom">
             <button
               type="button"
               onClick={handleExportPackages}
@@ -1542,7 +1542,9 @@ const DashboardPage = () => {
         <div className="flex-1 flex flex-col min-h-0 overflow-hidden">
           <div className="mb-3 sm:mb-4 flex-shrink-0 flex items-center justify-between gap-3">
             <div className="flex items-center gap-2.5">
-              <h1 className="text-xl sm:text-2xl font-bold text-[var(--text-primary)] tracking-tight">Dashboard</h1>
+              <h1 className="text-lg sm:text-xl font-bold text-[var(--text-primary)] tracking-tight">
+                {user?.username ? `Dashboard For ${user.username}` : 'Dashboard'}
+              </h1>
               {(fromDate || toDate) && (
                 <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-semibold bg-[var(--primary-soft)] text-[var(--primary)] border border-[var(--primary)]/30">
                   <span className="w-1.5 h-1.5 rounded-full bg-[var(--primary)]"></span>
