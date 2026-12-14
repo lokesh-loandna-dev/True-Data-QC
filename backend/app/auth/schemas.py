@@ -38,4 +38,7 @@ class ResetPasswordRequest(BaseModel):
 class RefreshTokenRequest(BaseModel):
     refresh_token: str | None = None
 
+class ProfileUpdateRequest(BaseModel):
+    username: str
+
 

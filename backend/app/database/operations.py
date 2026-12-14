@@ -84,6 +84,16 @@ def update_user_password(email: str, password_hash: str):
         )
         return True
 
+def update_user_username(user_id: int, username: str):
+    if not engine:
+        raise Exception("Database engine not initialized")
+    with engine.begin() as connection:
+        connection.execute(
+            text("UPDATE users SET username = :username WHERE id = :id"),
+            {"username": username, "id": user_id}
+        )
+        return True
+
 
 def create_audit_log(log_level: str, action: str, username: str, email: str, issue: str):
     if not engine:

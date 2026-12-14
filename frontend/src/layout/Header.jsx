@@ -5,6 +5,7 @@ import { Link, useLocation, useNavigate } from 'react-router-dom';
 import logoDark from '../assets/loandna_logo_dark.png';
 import logoLight from '../assets/loandna_logo_light.png';
 import { prefetchRoute } from '../routes/routeLoaders';
+import SettingsDrawer from '../components/SettingsDrawer';
 
 const isAnyAdmin = (role) => {
   const lower = (role || '').trim().toLowerCase();
@@ -25,6 +26,7 @@ const Header = () => {
   const navigate = useNavigate();
   const [isDropdownOpen, setIsDropdownOpen] = useState(false);
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
+  const [isSettingsOpen, setIsSettingsOpen] = useState(false);
   const dropdownRef = useRef(null);
   const navRef = useRef(null);
   const tabRefs = useRef(new Map());
@@ -328,69 +330,91 @@ const Header = () => {
             )}
           </button>
 
-          {/* User Profile Accordion */}
+          {/* User Profile Dropdown */}
           <div className="relative" ref={dropdownRef}>
             <button
               type="button"
               onClick={() => setIsDropdownOpen((prev) => !prev)}
               aria-expanded={isDropdownOpen}
               aria-haspopup="true"
-              aria-label="User account accordion"
-              className="flex items-center gap-1.5 p-1 pr-2 rounded-lg border border-[var(--border)] hover:bg-[var(--bg-elevated)] transition-colors focus:outline-none focus:ring-2 focus:ring-[var(--focus-ring)]/25 cursor-pointer"
+              aria-label="User profile options"
+              className="w-8 h-8 rounded-full border-2 border-[var(--border)] text-white flex items-center justify-center font-semibold text-[13px] shadow-sm transition-transform hover:scale-105 focus:outline-none focus:ring-2 focus:ring-[var(--focus-ring)]/30 cursor-pointer font-creato"
+              style={{
+                background: 'linear-gradient(120deg, var(--primary) 0.68%, var(--primary-hover) 99.94%)',
+              }}
             >
-              <div className="w-7 h-7 rounded-full bg-[var(--primary)] dark:bg-[#0284C7] text-white flex items-center justify-center font-bold text-xs shadow-sm font-creato">
-                {(user?.username || 'U').charAt(0).toUpperCase()}
-              </div>
-              <svg
-                className={`w-4 h-4 text-[var(--text-secondary)] transition-transform duration-200 ${
-                  isDropdownOpen ? 'rotate-180' : ''
-                }`}
-                fill="none"
-                stroke="currentColor"
-                viewBox="0 0 24 24"
-              >
-                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 9l-7 7-7-7" />
-              </svg>
+              {(user?.username || 'U').charAt(0).toUpperCase()}
             </button>
 
-            {/* User Accordion Content */}
+            {/* User Dropdown Panel (Ratelock UI) */}
             {isDropdownOpen && (
-              <div className="absolute right-0 mt-2 w-72 sm:w-80 bg-[var(--bg-surface)] border border-[var(--border)] rounded-xl shadow-xl overflow-hidden z-50 animate-fadeIn font-creato">
-                <div className="px-4 py-3 border-b border-[var(--border)] bg-[var(--bg-elevated)]/40">
-                  <div className="flex items-start gap-3">
-                    <div className="w-9 h-9 rounded-full bg-[var(--primary)] dark:bg-[#0284C7] text-white flex items-center justify-center font-bold text-sm shadow-sm shrink-0">
-                      {(user?.username || 'U').charAt(0).toUpperCase()}
+              <div className="absolute right-0 mt-2 w-[256px] bg-[var(--bg-surface)] border border-[var(--border)] rounded-lg shadow-lg overflow-hidden z-50 animate-fadeIn font-creato">
+                {/* Section 1: Organization / App Header */}
+                <div className="flex items-center justify-between gap-2 px-3 py-2.5 border-b border-[var(--border)]">
+                  <div className="flex items-center gap-2 min-w-0">
+                    <div className="w-7 h-7 rounded-md bg-[var(--primary-soft)] flex items-center justify-center shrink-0">
+                      <svg className="w-[15px] h-[15px] text-[var(--primary)]" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+                        <path strokeLinecap="round" strokeLinejoin="round" d="M19 21V5a2 2 0 00-2-2H7a2 2 0 00-2 2v16m14 0h2m-2 0h-5m-9 0H3m2 0h5M9 7h1m-1 4h1m4-4h1m-1 4h1m-5 10v-5a1 1 0 011-1h2a1 1 0 011 1v5m-4 0h4" />
+                      </svg>
                     </div>
-                    <div className="min-w-0 flex-1">
-                      <div className="flex items-start justify-between gap-2">
-                        <p className="text-sm font-bold text-[var(--text-primary)] truncate" title={user?.username || 'User'}>
-                          {user?.username || 'User'}
-                        </p>
-                        <span className="inline-flex items-center px-2 py-0.5 rounded-md text-[11px] font-semibold bg-[var(--primary-soft)] text-[var(--primary)] border border-[var(--primary)]/20 shrink-0 whitespace-nowrap">
-                          {formatRole(user?.role)}
-                        </span>
-                      </div>
-                      <p className="text-xs text-[var(--text-secondary)] truncate mt-0.5" title={user?.email || ''}>
-                        {user?.email || '—'}
-                      </p>
-                    </div>
+                    <span className="text-[13px] font-semibold text-[var(--text-primary)] truncate">
+                      True Data QC
+                    </span>
                   </div>
+                  <span className="inline-flex items-center px-2 py-0.5 rounded text-[10px] font-semibold bg-[var(--primary-soft)] text-[var(--primary)] border border-[var(--primary)]/20 shrink-0 whitespace-nowrap">
+                    {formatRole(user?.role)}
+                  </span>
                 </div>
 
-                <div className="p-2">
+                {/* Section 2: User Identity Block */}
+                <div className="flex flex-col items-center gap-1 px-4 py-4 border-b border-[var(--border)]">
+                  <div
+                    className="w-16 h-16 rounded-2xl border-2 border-[var(--border)] text-white flex items-center justify-center font-semibold text-[26px] shadow-sm"
+                    style={{
+                      background: 'linear-gradient(120deg, var(--primary) 0.68%, var(--primary-hover) 99.94%)',
+                    }}
+                  >
+                    {(user?.username || 'U').charAt(0).toUpperCase()}
+                  </div>
+                  <p className="text-base font-semibold text-[var(--text-primary)] mt-1 truncate max-w-full" title={user?.username || 'User'}>
+                    {user?.username || 'User'}
+                  </p>
+                  <p className="text-[11px] text-[var(--text-secondary)] truncate max-w-full" title={user?.email || ''}>
+                    {user?.email || '—'}
+                  </p>
+                </div>
+
+                {/* Section 3: Menu Items */}
+                <div className="p-1.5 flex flex-col" role="menu">
                   <button
                     type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      setIsDropdownOpen(false);
+                      setIsSettingsOpen(true);
+                    }}
+                    className="w-full flex items-center gap-2 px-2.5 py-2 rounded-md text-[13px] font-medium text-[var(--text-primary)] hover:bg-[var(--bg-elevated)] transition-colors cursor-pointer"
+                  >
+                    <svg className="w-[15px] h-[15px] text-[var(--text-secondary)]" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.8}>
+                      <path strokeLinecap="round" strokeLinejoin="round" d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z" />
+                      <path strokeLinecap="round" strokeLinejoin="round" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" />
+                    </svg>
+                    Settings
+                  </button>
+                  <button
+                    type="button"
+                    role="menuitem"
                     onClick={() => {
                       setIsDropdownOpen(false);
                       logout();
                       navigate('/login', { replace: true });
                     }}
-                    className="w-full flex items-center gap-2 px-3 py-2 text-sm font-medium text-[var(--error)] rounded-lg hover:bg-[var(--error-bg)] transition-colors cursor-pointer"
+                    className="w-full flex items-center gap-2 px-2.5 py-2 rounded-md text-[13px] font-medium text-[var(--error)] hover:bg-[var(--error-bg)] transition-colors cursor-pointer"
                   >
-                    <svg className="w-4 h-4 text-[var(--error)]" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M17 16l4-4m0 0l-4-4m4 4H7m6 4v1a3 3 0 01-3 3H6a3 3 0 01-3-3V7a3 3 0 013-3h4a3 3 0 013 3v1" />
+                    <svg className="w-[15px] h-[15px] text-[var(--error)]" fill="none" stroke="currentColor" viewBox="0 0 24 24" strokeWidth={1.8}>
+                      <path strokeLinecap="round" strokeLinejoin="round" d="M17 16l4-4m0 0l-4-4m4 4H7m6 4v1a3 3 0 01-3 3H6a3 3 0 01-3-3V7a3 3 0 013-3h4a3 3 0 013 3v1" />
                     </svg>
-                    Sign out
+                    Logout
                   </button>
                 </div>
               </div>
@@ -540,6 +564,22 @@ const Header = () => {
                 </button>
               </div>
 
+              {/* Settings Button */}
+              <button
+                type="button"
+                onClick={() => {
+                  setIsMobileMenuOpen(false);
+                  setIsSettingsOpen(true);
+                }}
+                className="w-full flex items-center justify-center gap-2 px-3 py-2 text-sm font-medium text-[var(--text-primary)] bg-[var(--bg-surface)] hover:bg-[var(--bg-elevated)] rounded-xl transition-colors cursor-pointer border border-[var(--border)]"
+              >
+                <svg className="w-4 h-4 text-[var(--text-secondary)]" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.8}>
+                  <path strokeLinecap="round" strokeLinejoin="round" d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z" />
+                  <path strokeLinecap="round" strokeLinejoin="round" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" />
+                </svg>
+                Settings
+              </button>
+
               {/* Sign Out Button */}
               <button
                 type="button"
@@ -559,6 +599,9 @@ const Header = () => {
           </aside>
         </div>
       )}
+
+      {/* Ratelock-style Settings Drawer */}
+      <SettingsDrawer isOpen={isSettingsOpen} onClose={() => setIsSettingsOpen(false)} />
     </>
   );
 };

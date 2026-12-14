@@ -1,29 +1,51 @@
-import React, { createContext, useContext, useState, useEffect, useCallback, useMemo, useRef } from 'react';
+import { createContext, useContext, useState, useEffect, useCallback, useMemo, useRef } from 'react';
 
 const STORAGE_KEYS = ['ops_qc_theme', 'apex_theme'];
 
+const getSystemTheme = () => {
+  if (typeof window !== 'undefined' && window.matchMedia) {
+    return window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+  }
+  return 'light';
+};
+
 const ThemeContext = createContext({
   theme: 'light',
+  themeMode: 'light',
+  systemTheme: 'light',
   isDark: false,
   toggleTheme: () => {},
   setTheme: () => {},
 });
 
 export const ThemeProvider = ({ children }) => {
-  const [theme, setThemeState] = useState(() => {
+  const [themeMode, setThemeModeState] = useState(() => {
     try {
       for (const key of STORAGE_KEYS) {
         const saved = localStorage.getItem(key);
-        if (saved === 'dark' || saved === 'light') {
+        if (saved === 'dark' || saved === 'light' || saved === 'system') {
           return saved;
         }
       }
     } catch {
       // Ignore localStorage errors
     }
-    // Default theme fallback: Always default to light
     return 'light';
   });
+
+  const [systemTheme, setSystemTheme] = useState(getSystemTheme);
+
+  useEffect(() => {
+    if (typeof window === 'undefined' || !window.matchMedia) return;
+    const mediaQuery = window.matchMedia('(prefers-color-scheme: dark)');
+    const handleChange = (e) => {
+      setSystemTheme(e.matches ? 'dark' : 'light');
+    };
+    mediaQuery.addEventListener('change', handleChange);
+    return () => mediaQuery.removeEventListener('change', handleChange);
+  }, []);
+
+  const resolvedTheme = themeMode === 'system' ? systemTheme : themeMode;
 
   const isFirstRender = useRef(true);
   const rafRef = useRef(null);
@@ -72,13 +94,16 @@ export const ThemeProvider = ({ children }) => {
   useEffect(() => {
     const shouldDisableTransitions = !isFirstRender.current;
     isFirstRender.current = false;
-    applyTheme(theme, shouldDisableTransitions);
+    applyTheme(resolvedTheme, shouldDisableTransitions);
+  }, [resolvedTheme, applyTheme]);
+
+  useEffect(() => {
     try {
-      STORAGE_KEYS.forEach((key) => localStorage.setItem(key, theme));
+      STORAGE_KEYS.forEach((key) => localStorage.setItem(key, themeMode));
     } catch {
       // Ignore localStorage errors
     }
-  }, [theme, applyTheme]);
+  }, [themeMode]);
 
   useEffect(() => {
     return () => {
@@ -90,23 +115,28 @@ export const ThemeProvider = ({ children }) => {
   }, []);
 
   const toggleTheme = useCallback(() => {
-    setThemeState((prev) => (prev === 'dark' ? 'light' : 'dark'));
+    setThemeModeState((prev) => {
+      const current = prev === 'system' ? getSystemTheme() : prev;
+      return current === 'dark' ? 'light' : 'dark';
+    });
   }, []);
 
   const setTheme = useCallback((newTheme) => {
-    if (newTheme === 'dark' || newTheme === 'light') {
-      setThemeState(newTheme);
+    if (newTheme === 'dark' || newTheme === 'light' || newTheme === 'system') {
+      setThemeModeState(newTheme);
     }
   }, []);
 
   const value = useMemo(
     () => ({
-      theme,
-      isDark: theme === 'dark',
+      theme: resolvedTheme,
+      themeMode,
+      systemTheme,
+      isDark: resolvedTheme === 'dark',
       toggleTheme,
       setTheme,
     }),
-    [theme, toggleTheme, setTheme]
+    [resolvedTheme, themeMode, systemTheme, toggleTheme, setTheme]
   );
 
   return <ThemeContext.Provider value={value}>{children}</ThemeContext.Provider>;

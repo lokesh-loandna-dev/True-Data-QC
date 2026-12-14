@@ -273,6 +273,7 @@ export const authApi = {
   forgotPassword: (email, password, confirm_password) =>
     api.post('/api/auth/forgot-password', { email, password, confirm_password }),
   getProfile: () => api.get('/api/auth/profile'),
+  updateProfile: (username) => api.put('/api/auth/profile', { username }),
   getSessionTimeout: () => api.get('/api/auth/session-timeout'),
   refreshToken: (token) => api.post('/api/auth/refresh-token', token ? { refresh_token: token } : {}),
 };

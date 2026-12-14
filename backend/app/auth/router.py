@@ -10,6 +10,7 @@ from app.auth.schemas import (
     VerifyOtpRequest,
     ResetPasswordRequest,
     RefreshTokenRequest,
+    ProfileUpdateRequest,
 )
 from app.auth.security import (
     hash_password,
@@ -27,6 +28,7 @@ from app.database.operations import (
     get_user_by_id,
     create_user,
     update_user_password,
+    update_user_username,
     get_audit_logs,
     save_password_reset_otp,
     verify_password_reset_otp,
@@ -345,6 +347,37 @@ def get_profile(user_id: int = Depends(get_current_user_id)):
         "status": "success",
         "session_timeout": SESSION_TIMEOUT_MINUTES,
         "user": user
+    }
+
+@router.put("/profile")
+def update_profile(req: ProfileUpdateRequest, user_id: int = Depends(get_current_user_id)):
+    username = req.username.strip()
+    if len(username) < 3:
+        raise HTTPException(status_code=400, detail="Username must be at least 3 characters")
+    if len(username) > 100:
+        raise HTTPException(status_code=400, detail="Username must be at most 100 characters")
+
+    user = get_user_by_id(user_id)
+    if not user:
+        raise HTTPException(status_code=404, detail="User not found")
+
+    if not db_status["connected"]:
+        raise HTTPException(status_code=503, detail="Database not connected")
+
+    old_username = user.get("username")
+    update_user_username(user_id, username)
+    updated_user = get_user_by_id(user_id)
+    log_event(
+        "INFO",
+        "PROFILE_UPDATED",
+        f"User updated username from '{old_username}' to '{username}'",
+        username=username,
+        email=user.get("email"),
+    )
+    return {
+        "status": "success",
+        "message": "Profile updated successfully",
+        "user": updated_user,
     }
 
 @router.post("/refresh-token")

@@ -175,6 +175,14 @@ export const AuthProvider = ({ children }) => {
     }
   }, []);
 
+  const updateProfile = useCallback(async (username) => {
+    const response = await authApi.updateProfile(username);
+    if (response?.user) {
+      setUser(response.user);
+    }
+    return response;
+  }, []);
+
   const logout = useCallback((reason = null, message = null) => {
     api.clearToken();
     if (typeof window !== 'undefined') {
@@ -243,6 +251,7 @@ export const AuthProvider = ({ children }) => {
     verifyOtp,
     resetPasswordWithOtp,
     forgotPassword,
+    updateProfile,
     logout,
     refreshSession,
     isAuthenticated: !!user
@@ -257,6 +266,7 @@ export const AuthProvider = ({ children }) => {
     verifyOtp,
     resetPasswordWithOtp,
     forgotPassword,
+    updateProfile,
     logout,
     refreshSession
   ]);
