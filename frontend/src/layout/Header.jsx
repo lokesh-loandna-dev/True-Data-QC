@@ -210,7 +210,7 @@ const Header = () => {
       if (!cancelled) updateIndicator(false);
     };
     if (typeof document !== 'undefined' && document.fonts) {
-      document.fonts.ready.then(handleFontLoaded).catch(() => {});
+      document.fonts.ready.then(handleFontLoaded).catch(() => { });
       document.fonts.addEventListener?.('loadingdone', handleFontLoaded);
     }
 
@@ -282,11 +282,10 @@ const Header = () => {
                       setPendingNav({ from: location.pathname, to: link.path });
                     }
                   }}
-                  className={`flex items-center px-3 sm:px-4 lg:px-6 h-full cursor-pointer transition-colors duration-150 relative text-[13px] sm:text-[14px] lg:text-[15px] whitespace-nowrap font-creato flex-shrink-0 ${
-                    isActive
+                  className={`flex items-center px-3 sm:px-4 lg:px-6 h-full cursor-pointer transition-colors duration-150 relative text-[13px] sm:text-[14px] lg:text-[15px] whitespace-nowrap font-creato flex-shrink-0 ${isActive
                       ? 'text-[var(--primary)] font-bold'
                       : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-elevated)] font-normal'
-                  }`}
+                    }`}
                 >
                   <span className="inline-block">{link.name}</span>
                 </Link>
@@ -309,27 +308,8 @@ const Header = () => {
           </nav>
         </div>
 
-        {/* Right Side: Theme Toggle, User Profile & Mobile Menu Toggle */}
+        {/* Right Side: User Profile & Mobile Menu Toggle */}
         <div className="flex items-center space-x-2 sm:space-x-4 flex-shrink-0">
-          {/* Quick-Access Light/Dark Toggle in Header */}
-          <button
-            type="button"
-            onClick={toggleTheme}
-            aria-label={isDark ? 'Switch to light theme' : 'Switch to dark theme'}
-            title={isDark ? 'Switch to Light Theme' : 'Switch to Dark Theme'}
-            className="p-2 rounded-lg text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-elevated)] border border-[var(--border)] transition-colors cursor-pointer flex items-center justify-center focus:outline-none focus:ring-2 focus:ring-[var(--focus-ring)]/25"
-          >
-            {isDark ? (
-              <svg className="w-4 h-4 text-[var(--primary)]" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 3v1m0 16v1m9-9h-1M4 12H3m15.364 6.364l-.707-.707M6.343 6.343l-.707-.707m12.728 0l-.707.707M6.343 17.657l-.707.707M16 12a4 4 0 11-8 0 4 4 0 018 0z" />
-              </svg>
-            ) : (
-              <svg className="w-4 h-4 text-[var(--text-secondary)]" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M20.354 15.354A9 9 0 018.646 3.646 9.003 9.003 0 0012 21a9.003 9.003 0 008.354-5.646z" />
-              </svg>
-            )}
-          </button>
-
           {/* User Profile Dropdown */}
           <div className="relative" ref={dropdownRef}>
             <button
@@ -349,18 +329,8 @@ const Header = () => {
             {/* User Dropdown Panel (Ratelock UI) */}
             {isDropdownOpen && (
               <div className="absolute right-0 mt-2 w-[256px] bg-[var(--bg-surface)] border border-[var(--border)] rounded-lg shadow-lg overflow-hidden z-50 animate-fadeIn font-creato">
-                {/* Section 1: Organization / App Header */}
-                <div className="flex items-center justify-between gap-2 px-3 py-2.5 border-b border-[var(--border)]">
-                  <div className="flex items-center gap-2 min-w-0">
-                    <div className="w-7 h-7 rounded-md bg-[var(--primary-soft)] flex items-center justify-center shrink-0">
-                      <svg className="w-[15px] h-[15px] text-[var(--primary)]" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
-                        <path strokeLinecap="round" strokeLinejoin="round" d="M19 21V5a2 2 0 00-2-2H7a2 2 0 00-2 2v16m14 0h2m-2 0h-5m-9 0H3m2 0h5M9 7h1m-1 4h1m4-4h1m-1 4h1m-5 10v-5a1 1 0 011-1h2a1 1 0 011 1v5m-4 0h4" />
-                      </svg>
-                    </div>
-                    <span className="text-[13px] font-semibold text-[var(--text-primary)] truncate">
-                      True Data QC
-                    </span>
-                  </div>
+                {/* Section 1: User Role Header */}
+                <div className="flex items-center justify-end px-3 py-2.5 border-b border-[var(--border)]">
                   <span className="inline-flex items-center px-2 py-0.5 rounded text-[10px] font-semibold bg-[var(--primary-soft)] text-[var(--primary)] border border-[var(--primary)]/20 shrink-0 whitespace-nowrap">
                     {formatRole(user?.role)}
                   </span>
@@ -519,11 +489,10 @@ const Header = () => {
                           prefetchRoute(link.path);
                         }}
                         onClick={() => setIsMobileMenuOpen(false)}
-                        className={`flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-sm font-medium transition-colors duration-150 ${
-                          isActive
+                        className={`flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-sm font-medium transition-colors duration-150 ${isActive
                             ? 'bg-[var(--primary-soft)] text-[var(--primary)] font-bold border-l-4 border-[var(--primary)] shadow-2xs'
                             : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-elevated)]'
-                        }`}
+                          }`}
                       >
                         <span className={isActive ? 'text-[var(--primary)]' : 'text-[var(--text-secondary)]'}>
                           {link.icon}
