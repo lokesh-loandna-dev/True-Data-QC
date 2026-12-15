@@ -1543,7 +1543,7 @@ const DashboardPage = () => {
           <div className="mb-3 sm:mb-4 flex-shrink-0 flex items-center justify-between gap-3">
             <div className="flex items-center gap-2.5">
               <h1 className="text-lg sm:text-xl font-bold text-[var(--text-primary)] tracking-tight">
-                {user?.username ? `Dashboard For ${user.username}` : 'Dashboard'}
+                {user?.username ? `Dashboard for ${user.username}` : 'Dashboard'}
               </h1>
               {(fromDate || toDate) && (
                 <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-semibold bg-[var(--primary-soft)] text-[var(--primary)] border border-[var(--primary)]/30">
