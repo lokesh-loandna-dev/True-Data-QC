@@ -5,6 +5,7 @@ import { useAuth } from '../hooks/useAuth';
 import { loanService } from '../services/loanService';
 import { DataTable } from '../components/DataTable';
 import Tooltip from '../components/Tooltip';
+import DatePicker from '../components/DatePicker';
 import { notify } from '../utils/toast';
 import { exportToExcel } from '../utils/excelExport';
 import { useSessionStorageState } from '../utils/tablePersistence';
@@ -545,8 +546,8 @@ const DashboardPage = () => {
     }
   }, []);
 
-  const handleFromDateChange = useCallback((e) => {
-    const val = e.target.value;
+  const handleFromDateChange = useCallback((valOrEvent) => {
+    const val = typeof valOrEvent === 'string' ? valOrEvent : (valOrEvent?.target?.value || '');
     setPage(1);
     setFromDate(val);
     if (!val && !toDate) {
@@ -559,8 +560,8 @@ const DashboardPage = () => {
     }
   }, [toDate]);
 
-  const handleToDateChange = useCallback((e) => {
-    const val = e.target.value;
+  const handleToDateChange = useCallback((valOrEvent) => {
+    const val = typeof valOrEvent === 'string' ? valOrEvent : (valOrEvent?.target?.value || '');
     setPage(1);
     setToDate(val);
     if (!val && !fromDate) {
@@ -1399,29 +1400,31 @@ const DashboardPage = () => {
     return (
       <div className="flex items-center gap-2 sm:gap-2.5 flex-wrap">
         {/* Date Range Picker Container */}
-        <div className="inline-flex items-center bg-[var(--bg-elevated)] border border-[var(--border)] dark:border-[#334155] hover:border-[var(--border-strong)] focus-within:border-[#38BDF8] focus-within:ring-2 focus-within:ring-[#38BDF8]/25 rounded-lg shadow-2xs h-9 px-2 gap-1 sm:gap-1.5 transition-all shrink-0 max-w-full overflow-x-auto">
+        <div className="inline-flex items-center bg-[var(--bg-elevated)] border border-[var(--border)] dark:border-[#334155] hover:border-[var(--border-strong)] rounded-lg shadow-2xs h-9 px-2 gap-1 sm:gap-1.5 transition-all shrink-0 max-w-full overflow-x-auto">
           <svg className="w-3.5 h-3.5 text-[var(--text-secondary)] shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor">
             <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z" />
           </svg>
           <div className="flex items-center text-xs text-[var(--text-primary)]">
-            <input
+            <DatePicker
               id="dashboard-from-date"
-              type="date"
               value={fromDate}
               onChange={handleFromDateChange}
               max={toDate || undefined}
-              className="bg-transparent border-0 p-0 text-[11px] sm:text-xs font-mono text-[var(--text-primary)] focus:outline-none focus:ring-1 focus:ring-[#38BDF8] rounded cursor-pointer w-[100px] sm:w-[118px]"
+              placeholder="DD/MM/YYYY"
               title="From Date"
+              ariaLabel="From Date"
+              compact
             />
             <span className="text-[var(--text-disabled)] mx-0.5 sm:mx-1 select-none font-medium">→</span>
-            <input
+            <DatePicker
               id="dashboard-to-date"
-              type="date"
               value={toDate}
               onChange={handleToDateChange}
               min={fromDate || undefined}
-              className="bg-transparent border-0 p-0 text-[11px] sm:text-xs font-mono text-[var(--text-primary)] focus:outline-none focus:ring-1 focus:ring-[#38BDF8] rounded cursor-pointer w-[100px] sm:w-[118px]"
+              placeholder="DD/MM/YYYY"
               title="To Date"
+              ariaLabel="To Date"
+              compact
             />
           </div>
 
@@ -1431,7 +1434,7 @@ const DashboardPage = () => {
           <select
             value={selectedPreset}
             onChange={(e) => handlePresetSelect(e.target.value)}
-            className="bg-transparent border-0 py-0 pl-1 pr-5 text-xs font-medium text-[var(--text-primary)] focus:outline-none focus:ring-1 focus:ring-[#38BDF8] rounded cursor-pointer"
+            className="bg-transparent border-0 py-0 pl-1 pr-5 text-xs font-medium text-[var(--text-primary)] focus:outline-none rounded cursor-pointer"
             aria-label="Date range quick presets"
           >
             <option value="" className="bg-[var(--bg-elevated)] text-[var(--text-primary)]">All</option>

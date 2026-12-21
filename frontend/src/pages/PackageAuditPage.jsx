@@ -43,6 +43,7 @@ const PackageAuditPage = () => {
 
   const [activeSheet, setActiveSheet] = useState('results'); // 'results' or 'summary'
   const [showAll, setShowAll] = useState(false);
+  const [isFullView, setIsFullView] = useState(false);
 
   const [updateLoading, setUpdateLoading] = useState(false);
   const [updateMessage, setUpdateMessage] = useState('');
@@ -101,6 +102,29 @@ const PackageAuditPage = () => {
       localStorage.setItem('package_audit_selected_columns_v2', JSON.stringify(selectedColumnKeys));
     }
   }, [selectedColumnKeys]);
+
+  // Reset full view when package changes or switching away from results sheet
+  useEffect(() => {
+    setIsFullView(false);
+  }, [packageId]);
+
+  useEffect(() => {
+    if (activeSheet !== 'results' && isFullView) {
+      setIsFullView(false);
+    }
+  }, [activeSheet, isFullView]);
+
+  // Exit full view on Escape key when ManageColumnsModal is not open
+  useEffect(() => {
+    if (!isFullView || showManageColumnsModal) return;
+    const handleKeyDown = (e) => {
+      if (e.key === 'Escape') {
+        setIsFullView(false);
+      }
+    };
+    document.addEventListener('keydown', handleKeyDown);
+    return () => document.removeEventListener('keydown', handleKeyDown);
+  }, [isFullView, showManageColumnsModal]);
 
   // Fetch package details
   const fetchDetails = useCallback(async () => {
@@ -694,7 +718,13 @@ const PackageAuditPage = () => {
   );
 
   return (
-    <div className="h-[100dvh] flex flex-col bg-[var(--bg-app)] text-[var(--text-primary)] overflow-hidden pt-[60px] transition-colors duration-200">
+    <div
+      className={
+        isFullView
+          ? 'fixed inset-0 z-50 flex flex-col bg-[var(--bg-app)] text-[var(--text-primary)] overflow-hidden transition-colors duration-200'
+          : 'h-[100dvh] flex flex-col bg-[var(--bg-app)] text-[var(--text-primary)] overflow-hidden pt-[60px] transition-colors duration-200'
+      }
+    >
       {/* Main Page Container */}
       <div className="flex-1 flex flex-col min-h-0 overflow-hidden">
         {/* Top Control Bar */}
@@ -757,6 +787,33 @@ const PackageAuditPage = () => {
                 </svg>
               </button>
             </Tooltip>
+            {activeSheet === 'results' && (
+              <Tooltip text={isFullView ? 'Exit Full View (Esc)' : 'Full View'} position="bottom">
+                <button
+                  type="button"
+                  onClick={() => setIsFullView((prev) => !prev)}
+                  disabled={detailsLoading || !packageDetails}
+                  className={`inline-flex items-center justify-center gap-1.5 px-2.5 sm:px-3 py-1.5 border disabled:opacity-50 text-xs font-semibold rounded-xl transition-all shadow-2xs cursor-pointer select-none ${
+                    isFullView
+                      ? 'bg-[var(--primary-soft)] border-[var(--primary)]/40 text-[var(--primary)] hover:opacity-90'
+                      : 'bg-[var(--bg-surface)] border-[var(--border)] text-[var(--text-primary)] hover:bg-[var(--bg-elevated)]'
+                  }`}
+                  aria-label={isFullView ? 'Exit Full View' : 'Full View'}
+                  aria-pressed={isFullView}
+                >
+                  {isFullView ? (
+                    <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+                      <path strokeLinecap="round" strokeLinejoin="round" d="M9 9V4.5M9 9H4.5M9 9L3.75 3.75M9 15v4.5M9 15H4.5M9 15l-5.25 5.25M15 9h4.5M15 9V4.5M15 9l5.25-5.25M15 15h4.5M15 15v4.5m0-4.5l5.25 5.25" />
+                    </svg>
+                  ) : (
+                    <svg className="w-4 h-4 text-[var(--text-secondary)]" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+                      <path strokeLinecap="round" strokeLinejoin="round" d="M3.75 3.75v4.5m0-4.5h4.5m-4.5 0L9 9M3.75 20.25v-4.5m0 4.5h4.5m-4.5 0L9 15M20.25 3.75h-4.5m4.5 0v4.5m0-4.5L15 9m5.25 11.25h-4.5m4.5 0v-4.5m0 4.5L15 15" />
+                    </svg>
+                  )}
+                  <span className="hidden sm:inline">{isFullView ? 'Exit Full View' : 'Full View'}</span>
+                </button>
+              </Tooltip>
+            )}
             <button
               type="button"
               onClick={handleDiscard}
@@ -1055,7 +1112,7 @@ const PackageAuditPage = () => {
         </div>
 
         {/* Bottom Worksheet Tab Selector */}
-        {!detailsLoading && !detailsError && packageDetails && (
+        {!detailsLoading && !detailsError && packageDetails && !isFullView && (
           <div className="h-10 bg-[var(--bg-header)] border-t border-[var(--border)] flex items-center px-2 sm:px-4 flex-shrink-0 select-none">
             <div className="flex items-center h-full gap-1 w-full sm:w-auto">
               <button
