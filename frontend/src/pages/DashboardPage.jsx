@@ -17,6 +17,8 @@ import {
 } from '../utils/tabDataCache';
 
 
+const MODE_FILTER_OPTIONS = ['Pre-UW', 'Junior-UW'];
+
 /** Safely parse dates, ensuring UTC timestamps without a timezone suffix are treated as UTC */
 const parseUtcDate = (dateVal) => {
   if (!dateVal) return null;
@@ -1090,6 +1092,7 @@ const DashboardPage = () => {
       cols.push({
         header: 'Mode',
         accessor: 'ingestion_mode',
+        filterOptions: MODE_FILTER_OPTIONS,
         sortable: true,
         align: 'center',
         width: '130px',

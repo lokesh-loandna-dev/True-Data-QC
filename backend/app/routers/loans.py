@@ -1507,17 +1507,6 @@ def get_saved_packages(
                     """),
                     role_params,
                 ).scalars().all()
-                mode_expr = _mode_expr(has_mode_col)
-                modes = conn.execute(
-                    text(f"""
-                        SELECT DISTINCT {mode_expr} AS mode_val
-                        FROM loan_packages lp
-                        LEFT JOIN users u ON lp.user_id = u.id
-                        {role_where}
-                        ORDER BY mode_val
-                    """),
-                    role_params,
-                ).scalars().all()
                 filenames = conn.execute(
                     text(f"""
                         SELECT DISTINCT TOP 200 lp.filename
@@ -1544,7 +1533,7 @@ def get_saved_packages(
                     "filename": list(filenames),
                     "loan_id": list(loan_ids),
                     "uploaded_by": list(uploaders),
-                    "ingestion_mode": list(modes) if modes else ["Junior-UW", "Pre-UW"],
+                    "ingestion_mode": ["Pre-UW", "Junior-UW"],
                 }
                 resp["filter_options"] = filter_opts
 
@@ -1567,6 +1556,13 @@ def get_package_filter_options(
     user_id: int = Depends(get_current_user_id),
 ):
     """Return distinct filter option values for a dashboard column, optionally filtered by modal search."""
+    if column == "ingestion_mode":
+        static_options = ["Pre-UW", "Junior-UW"]
+        if search and search.strip():
+            q = search.strip().lower()
+            static_options = [opt for opt in static_options if q in opt.lower()]
+        return {"status": "success", "column": column, "options": static_options}
+
     if not engine:
         raise HTTPException(status_code=500, detail="Database connection not initialized")
 
