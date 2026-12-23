@@ -1034,7 +1034,9 @@ const DashboardPage = () => {
               </svg>
             </span>
             <span className="font-mono text-xs font-semibold text-[var(--text-secondary)]">
-              {globalIndexOffset + index + 1}
+              {sortConfig?.key === 'uploaded_at' && sortConfig?.direction === 'asc'
+                ? globalIndexOffset + index + 1
+                : Math.max(1, totalCount - (globalIndexOffset + index))}
             </span>
           </div>
         ),
@@ -1391,6 +1393,7 @@ const DashboardPage = () => {
     isFiltered,
     loading,
     totalCount,
+    sortConfig,
     selectAllLoading,
     handleToggleSelectAll,
     handleToggleSelectRow

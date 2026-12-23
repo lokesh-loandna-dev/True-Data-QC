@@ -1807,9 +1807,12 @@ def export_saved_packages_excel(
         ]
         ws.append(headers)
 
-        for idx, pkg in enumerate(packages, 1):
+        total_pkgs = len(packages)
+        is_date_asc = (sort_by == "uploaded_at" and (sort_dir or "").lower() == "asc")
+        for idx, pkg in enumerate(packages):
+            sno = (idx + 1) if is_date_asc else (total_pkgs - idx)
             ws.append([
-                idx,
+                sno,
                 pkg.get("filename") or "",
                 pkg.get("loan_id") or "",
                 pkg.get("uploaded_by") or "System",
